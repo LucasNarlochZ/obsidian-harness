@@ -1,5 +1,11 @@
+import type {
+  ChatCompletionMessageToolCall,
+  ChatCompletionTool,
+} from "openai/resources";
 import type { LLMProvider, Message } from "../providers/interfaces.js";
 import type { ToolRegistry } from "./tools/tool.js";
+import type { ChatCompletionMessageCustomToolCall } from "openai/resources.js";
+import z from "zod";
 
 export class Agent {
   private readonly provider;
@@ -21,34 +27,52 @@ export class Agent {
   async sendMessage(message: string) {
     let toolCallsCount = 0;
 
-    const toolsInput = Object.values(this.tools).map((tool) => ({
-      type: "function" as const,
-      function: {
-        name: tool.name,
-        description: tool.description,
-        parameters: {
-          type: "object",
-          properties: {},
-          required: [],
-          additionalProperties: false,
+    const toolsInput: ChatCompletionTool[] = Object.values(this.tools).map(
+      (tool) => ({
+        type: "function",
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: z.toJSONSchema(tool.parameters),
         },
-      },
-    }));
+      }),
+    );
 
     this.messages.push({ role: "user", content: message });
     while (toolCallsCount < 5) {
       const response = await this.provider.generate(this.messages, toolsInput);
 
       if (response.toolCalls.length) {
-        const name = response.toolCalls[0].function.name;
+        const result = await Promise.all(
+          response.toolCalls.map(
+            async (toolCall: ChatCompletionMessageToolCall) => {
+              if (toolCall.type !== "function") {
+                throw new Error(`Unsupported tool call type: ${toolCall.type}`);
+              }
+              const name = toolCall.function.name;
 
-        const output = await this.tools[name]?.execute();
+              const args: unknown = JSON.parse(toolCall.function.arguments);
+              console.log(
+                `Executando tool: ${name}, args: ${JSON.stringify(args)}`,
+              );
 
-        this.messages.push({
-          role: "tool",
-          tool_call_id: response.toolCalls[0].id,
-          content: JSON.stringify(output),
-        });
+              const tool = this.tools[toolCall.function.name];
+
+              if (!tool) {
+                throw new Error("Tool not found");
+              }
+
+              const output = await tool.execute(args);
+
+              this.messages.push({
+                role: "tool",
+                tool_call_id: toolCall.id,
+                content: JSON.stringify(output),
+              });
+            },
+          ),
+        );
+
         toolCallsCount++;
         continue;
       }

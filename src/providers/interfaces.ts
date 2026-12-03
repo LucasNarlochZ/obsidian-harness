@@ -1,6 +1,6 @@
 export interface Message {
   role: "system" | "user" | "assistant" | "tool";
-  tool_call_id?: number;
+  tool_call_id?: string;
   content: string;
 }
 

@@ -7,7 +7,7 @@ interface ProviderResponse {
   content: string | null | undefined;
 }
 
-export class OpenAICompatibleProvider {
+export class OpenAICompatibleProvider implements LLMProvider {
   private readonly client: OpenAI;
 
   constructor(
@@ -21,7 +21,10 @@ export class OpenAICompatibleProvider {
     });
   }
 
-  async generate(messages: Message[], tools: any): Promise<ProviderResponse> {
+  async generate(
+    messages: Message[],
+    tools: ChatCompletionMessageToolCall,
+  ): Promise<ProviderResponse> {
     const response = await this.client.chat.completions.create({
       model: this.model,
       messages,
