@@ -1,61 +1,51 @@
-# obsidian-harness
+# Obsidian Harness
 
-Obsidian Harness is a terminal assistant that can read Markdown notes and list
-directories using OpenRouter or Ollama.
+Obsidian Harness is a terminal AI assistant for exploring local notes. It can read a file, list a directory, and use those results to answer questions. It does not require an Obsidian plugin or modify vault files.
 
-## Run
+## Quick start
 
-Use Python 3.10 or newer and `uv`. From the checkout, run `uv sync` to install
-the project dependencies.
-
-### OpenRouter
-
-The default backend uses `openrouter/free` at `https://openrouter.ai/api/v1`.
-Set `LLM_API_KEY` in your environment or in a `.env` file in the working
-directory, then start the assistant. Environment variables override `.env`.
+Use Python 3.10 or newer and `uv`. From the project directory:
 
 ```sh
-export LLM_API_KEY='your-api-key'
+uv sync
+export LLM_API_KEY='your-openai-api-key'
 uv run python -m obsidian_harness
 ```
 
-`OPENROUTER_API_KEY` remains supported for existing setups. Set `LLM_MODEL`
-to choose a different model, or `LLM_API_URL` for another OpenAI-compatible
-endpoint. A custom URL can be used without a key. At least one of the API key
-or custom URL must be set before sending a prompt.
+Ask a question such as `Summarize /path/to/vault/notes/week.md` or `List the files in /path/to/vault/notes`. Enter `exit` or press Ctrl+D to close the session.
 
-### Ollama
+## What it does
 
-With Ollama running, choose an installed model that supports tool calling.
-Local Ollama needs no API key. The CLI turns off the model's reasoning mode to
-reduce response time for local tool calls.
+- Reads the full contents of a file with the `read_file` tool.
+- Lists files and directories with the `list_directory` tool. Listings are shallow unless the model requests `recursive: true`.
+- Sends prompts and tool results to an LLM through the [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create), including requests for local function calls.
+- Keeps conversation history in memory while the CLI is running, including response output items needed for follow-up requests. API requests use `store: false`.
 
-```sh
-OBSIDIAN_HARNESS_PROVIDER=ollama OLLAMA_MODEL=qwen3.5:4b uv run python -m obsidian_harness
-```
+Paths may be absolute or relative to the process working directory. The tools can access any path that the process can read; they are not limited to an Obsidian vault or Markdown files. The assistant does not write files.
 
-The default endpoint is `http://127.0.0.1:11434/v1`. Set `OLLAMA_BASE_URL` to a
-different OpenAI-compatible base URL ending in `/v1` if needed.
+## Configuration
 
-### Use the assistant
+Settings can be supplied as environment variables or in a `.env` file in the working directory. Environment variables take precedence.
 
-Try `Summarize /path/to/my-vault/notes/week.md` or `List the files in
-/path/to/my-vault/notes`. Paths can be absolute or relative to the working
-directory. Directory listings are shallow by default and can be requested
-recursively. Type `exit` or press Ctrl+D to close the session.
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `LLM_API_KEY` | Bearer token for the API | None |
+| `LLM_MODEL` | Model name sent to the API | `gpt-4.1-mini` |
+| `LLM_API_URL` | Base URL of a Responses API compatible service, including `/v1` | `https://api.openai.com/v1` |
 
-The assistant keeps conversation history in memory for the session. It sends
-prompts and any tool results, including requested file contents, to the selected
-backend. It performs up to five rounds of tool calls per prompt.
-If the model keeps requesting tools at that limit, the CLI prints `undefined`
-and returns to the prompt. Request and file errors are printed to standard error
-and end the session with a nonzero exit status.
+Set `LLM_API_KEY` or `LLM_API_URL` before sending a prompt. A custom URL may be used without a key. The selected service must support `POST /responses` at that base URL, function tools, and the response output format. A chat completions only endpoint will not work.
 
-## Test and type-check
+## Runtime behavior and limits
+
+The assistant sends the current conversation and any requested file contents or directory listings to the selected API. It makes up to five response requests per prompt while handling tool calls. If the model still requests tools at that limit, the CLI prints `undefined`. API, file, and tool errors end the session with a nonzero exit status. Conversation history is lost when the process exits.
+
+## Development
+
+Run the test suite and type checker from the project directory:
 
 ```sh
-uv run python -m unittest discover -s tests -vb
+uv run python -m pytest -q
 uv run ty check
 ```
 
-The tests use local files and a local HTTP server and require no API key.
+The tests use mocked API responses and require no API key. The CLI entry point is `obsidian_harness/__main__.py`; tool behavior is in `obsidian_harness/tools.py`.
