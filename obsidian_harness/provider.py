@@ -4,6 +4,8 @@ from urllib.request import Request, urlopen, HTTPError
 
 from pydantic import Field
 
+from obsidian_harness.types.provider import Provider
+
 from .models import AssistantMessage, ChatModel, Message, ToolDefinition
 
 
@@ -33,7 +35,7 @@ class LLMProvider(Protocol):
     ) -> AssistantMessage: ...
 
 
-class OpenAICompatibleProvider:
+class OpenAICompatibleProvider(Provider):
     def __init__(
         self,
         api_key: str | None,
