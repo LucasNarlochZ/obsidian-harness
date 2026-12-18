@@ -34,6 +34,7 @@ class AssistantMessage(ChatModel):
     tool_calls: list[ToolCall] | None = None
     reasoning: str | None = None
     reasoning_details: list[dict[str, JsonValue]] | None = None
+    output_items: list[dict[str, JsonValue]] | None = None
 
 
 class ToolMessage(ChatModel):
