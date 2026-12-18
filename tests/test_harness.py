@@ -8,10 +8,12 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 import unittest
+from unittest.mock import patch
 
 from pydantic import JsonValue, ValidationError
 
 from obsidian_harness.agent import Agent
+from obsidian_harness.__main__ import create_provider
 from obsidian_harness.models import (
     AssistantMessage,
     FunctionCall,
@@ -228,6 +230,80 @@ class ProviderTests(unittest.TestCase):
 
 
 class CliTests(unittest.TestCase):
+    def test_llm_settings_load_from_dotenv(self) -> None:
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            Path(directory, ".env").write_text(
+                "LLM_API_URL=http://localhost:11434/v1\nLLM_MODEL=dotenv-model\n",
+                encoding="utf-8",
+            )
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                provider = create_provider()
+            finally:
+                os.chdir(previous)
+
+        self.assertIsNone(provider.api_key)
+        self.assertEqual(provider.url, "http://localhost:11434/v1/chat/completions")
+        self.assertEqual(provider.model, "dotenv-model")
+
+    def test_environment_overrides_dotenv_and_keeps_openrouter_defaults(self) -> None:
+        with TemporaryDirectory() as directory, patch.dict(
+            os.environ, {"LLM_API_KEY": "environment-key"}, clear=True,
+        ):
+            Path(directory, ".env").write_text("LLM_API_KEY=dotenv-key\n", encoding="utf-8")
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                provider = create_provider()
+            finally:
+                os.chdir(previous)
+
+        self.assertEqual(provider.api_key, "environment-key")
+        self.assertEqual(provider.url, "https://openrouter.ai/api/v1/chat/completions")
+        self.assertEqual(provider.model, "openrouter/free")
+
+    def test_missing_llm_key_and_url_reports_configuration_error(self) -> None:
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                with self.assertRaisesRegex(ValueError, "LLM_API_KEY.*LLM_API_URL"):
+                    create_provider()
+            finally:
+                os.chdir(previous)
+
+    def test_llm_url_allows_a_keyless_custom_endpoint(self) -> None:
+        with TemporaryDirectory() as directory, patch.dict(
+            os.environ,
+            {"LLM_API_KEY": "", "LLM_API_URL": "http://localhost:11434/v1", "LLM_MODEL": "local-model"},
+        ):
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                provider = create_provider()
+            finally:
+                os.chdir(previous)
+
+        self.assertIsNone(provider.api_key)
+        self.assertEqual(provider.url, "http://localhost:11434/v1/chat/completions")
+        self.assertEqual(provider.model, "local-model")
+
+    def test_custom_url_does_not_inherit_legacy_openrouter_key(self) -> None:
+        with TemporaryDirectory() as directory, patch.dict(
+            os.environ,
+            {"LLM_API_URL": "http://localhost:11434/v1", "OPENROUTER_API_KEY": "legacy-key"},
+            clear=True,
+        ):
+            previous = Path.cwd()
+            try:
+                os.chdir(directory)
+                provider = create_provider()
+            finally:
+                os.chdir(previous)
+
+        self.assertIsNone(provider.api_key)
+
     def test_ollama_runs_the_cli_tool_loop_without_an_api_key(self) -> None:
         requests: list[tuple[str, str | None, dict[str, JsonValue]]] = []
 
@@ -313,11 +389,16 @@ class CliTests(unittest.TestCase):
     def test_module_reports_missing_key_when_a_prompt_is_submitted(self) -> None:
         env = {
             key: value for key, value in os.environ.items()
-            if key not in {"OPENROUTER_API_KEY", "OBSIDIAN_HARNESS_PROVIDER"}
+            if key not in {
+                "OPENROUTER_API_KEY", "OBSIDIAN_HARNESS_PROVIDER",
+                "LLM_API_KEY", "LLM_API_URL", "LLM_MODEL",
+            }
         }
-        result = subprocess.run(
-            [sys.executable, "-m", "obsidian_harness"], cwd=ROOT,
-            input="Read a note\n", capture_output=True, text=True, env=env, timeout=5,
-        )
+        env["PYTHONPATH"] = str(ROOT)
+        with TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [sys.executable, "-m", "obsidian_harness"], cwd=directory,
+                input="Read a note\n", capture_output=True, text=True, env=env, timeout=5,
+            )
         self.assertEqual(result.returncode, 1)
-        self.assertIn("OPENROUTER_API_KEY", result.stderr)
+        self.assertIn("LLM_API_KEY or LLM_API_URL", result.stderr)

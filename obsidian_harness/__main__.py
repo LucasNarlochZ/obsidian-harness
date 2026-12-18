@@ -2,6 +2,7 @@ import os
 import sys
 
 from .agent import Agent
+from .config import LLMSettings
 from .provider import OpenAICompatibleProvider
 from .tools import TOOLS
 
@@ -16,10 +17,15 @@ def create_provider() -> OpenAICompatibleProvider:
         return OpenAICompatibleProvider(None, model, base_url, reasoning_effort="none")
 
     if provider == "openrouter":
-        api_key = os.environ.get("OPENROUTER_API_KEY")
-        if not api_key:
-            raise ValueError("Set OPENROUTER_API_KEY before sending a prompt.")
-        return OpenAICompatibleProvider(api_key, "openrouter/free", "https://openrouter.ai/api/v1")
+        settings = LLMSettings()
+        api_key = settings.api_key or (
+            os.environ.get("OPENROUTER_API_KEY") if not settings.api_url else None
+        )
+        if not api_key and not settings.api_url:
+            raise ValueError("Set LLM_API_KEY or LLM_API_URL before sending a prompt.")
+        return OpenAICompatibleProvider(
+            api_key, settings.model, settings.api_url or "https://openrouter.ai/api/v1"
+        )
 
     raise ValueError("Set OBSIDIAN_HARNESS_PROVIDER to openrouter or ollama.")
 
