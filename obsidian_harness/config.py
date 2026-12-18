@@ -8,4 +8,4 @@ class LLMSettings(BaseSettings):
 
     api_key: str | None = None
     api_url: str | None = None
-    model: str = "openrouter/free"
+    model: str = "gpt-4.1-mini"
