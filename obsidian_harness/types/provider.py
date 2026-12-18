@@ -1,4 +1,4 @@
-from typing import Sequence
+from typing import Protocol, Sequence
 
 from obsidian_harness.models import AssistantMessage, Message, ToolDefinition
 
