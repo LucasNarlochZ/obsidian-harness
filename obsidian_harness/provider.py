@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from typing import Protocol
-from urllib.request import Request, urlopen
+from urllib.request import Request, urlopen, HTTPError
 
 from pydantic import Field
 
@@ -50,7 +50,9 @@ class OpenAICompatibleProvider:
     def generate(
         self, messages: Sequence[Message], tools: Sequence[ToolDefinition]
     ) -> AssistantMessage:
-        payload = ChatCompletionRequest(model=self.model, messages=list(messages), tools=list(tools))
+        payload = ChatCompletionRequest(
+            model=self.model, messages=list(messages), tools=list(tools)
+        )
         if self.reasoning_effort is not None:
             payload.reasoning_effort = self.reasoning_effort
         headers = {"Content-Type": "application/json"}
@@ -62,8 +64,12 @@ class OpenAICompatibleProvider:
             headers=headers,
             method="POST",
         )
-        with urlopen(request, timeout=60) as response:
-            completion = ChatCompletion.model_validate_json(response.read())
+        try:
+            with urlopen(request, timeout=60) as response:
+                completion = ChatCompletion.model_validate_json(response.read())
+        except HTTPError as e:
+            print(e.read().decode("utf-8"))
+            raise
         if completion.error is not None:
             raise RuntimeError(completion.error.message)
         if completion.choices:
