@@ -10,13 +10,19 @@ the project dependencies.
 
 ### OpenRouter
 
-The default backend uses `openrouter/free`. Export your OpenRouter API key and
-start the assistant.
+The default backend uses `openrouter/free` at `https://openrouter.ai/api/v1`.
+Set `LLM_API_KEY` in your environment or in a `.env` file in the working
+directory, then start the assistant. Environment variables override `.env`.
 
 ```sh
-export OPENROUTER_API_KEY='your-api-key'
+export LLM_API_KEY='your-api-key'
 uv run python -m obsidian_harness
 ```
+
+`OPENROUTER_API_KEY` remains supported for existing setups. Set `LLM_MODEL`
+to choose a different model, or `LLM_API_URL` for another OpenAI-compatible
+endpoint. A custom URL can be used without a key. At least one of the API key
+or custom URL must be set before sending a prompt.
 
 ### Ollama
 
