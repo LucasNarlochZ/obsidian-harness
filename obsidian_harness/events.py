@@ -2,6 +2,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from obsidian_harness.models import Message
+
 
 class TextDelta(BaseModel):
     type: Literal["text_delta"] = "text_delta"
@@ -31,6 +33,7 @@ class ModelCompleted(BaseModel):
     text: str
     tool_calls: list[ToolCall]
     usage: TokenUsage
+    message: Message
 
 
 class ModelFailed(BaseModel):
@@ -52,11 +55,13 @@ class ExecutionStarted(BaseModel):
 class ExecutionFailed(BaseModel):
     type: Literal["execution_failed"] = "execution_failed"
     execution_id: str
+    error: str
 
 
 class ExecutionFinished(BaseModel):
     type: Literal["execution_started"] = "execution_started"
     execution_id: str
+    text: str
 
 
 class ToolCallStarted(BaseModel):

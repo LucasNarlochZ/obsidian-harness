@@ -6,7 +6,12 @@ from openai import AsyncOpenAI, OpenAI
 from pydantic import Field, JsonValue
 
 from obsidian_harness.events import (
-    ModelCompleted, ModelFailed, ModelStarted, ProviderEvent, TextDelta, TokenUsage,
+    ModelCompleted,
+    ModelFailed,
+    ModelStarted,
+    ProviderEvent,
+    TextDelta,
+    TokenUsage,
     ToolCall as ToolCallEvent,
 )
 from obsidian_harness.types.provider import Provider
@@ -113,12 +118,6 @@ def assistant_message(response: Response) -> AssistantMessage:
     )
 
 
-class LLMProvider(Protocol):
-    def generate(
-        self, messages: Sequence[Message], tools: Sequence[ToolDefinition]
-    ) -> AssistantMessage: ...
-
-
 class OpenAICompatibleProvider(Provider):
     def __init__(
         self,
@@ -149,25 +148,39 @@ class OpenAICompatibleProvider(Provider):
                 }
                 for tool in tools
             ],
-            reasoning={"effort": self.reasoning_effort} if self.reasoning_effort else None,
+            reasoning={"effort": self.reasoning_effort}
+            if self.reasoning_effort
+            else None,
         )
         return payload.model_dump(exclude_none=True)
 
     def generate(
         self, messages: Sequence[Message], tools: Sequence[ToolDefinition]
     ) -> AssistantMessage:
-        with OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=60.0,
-                    max_retries=0, _enforce_credentials=False) as client:
+        with OpenAI(
+            api_key=self.api_key,
+            base_url=self.base_url,
+            timeout=60.0,
+            max_retries=0,
+            _enforce_credentials=False,
+        ) as client:
             result = client.responses.create(**self._payload(messages, tools))
-        return assistant_message(Response.model_validate(result.model_dump(exclude_unset=True)))
+        return assistant_message(
+            Response.model_validate(result.model_dump(exclude_unset=True))
+        )
 
     async def stream(
         self, messages: Sequence[Message], tools: Sequence[ToolDefinition]
     ) -> AsyncGenerator[ProviderEvent]:
         yield ModelStarted(model=self.model)
         try:
-            async with AsyncOpenAI(api_key=self.api_key, base_url=self.base_url, timeout=60.0,
-                    max_retries=0, _enforce_credentials=False) as client:
+            async with AsyncOpenAI(
+                api_key=self.api_key,
+                base_url=self.base_url,
+                timeout=60.0,
+                max_retries=0,
+                _enforce_credentials=False,
+            ) as client:
                 stream = await client.responses.create(
                     **self._payload(messages, tools), stream=True
                 )
@@ -178,7 +191,9 @@ class OpenAICompatibleProvider(Provider):
                         elif event.type == "response.completed":
                             response = event.response
                             message = assistant_message(
-                                Response.model_validate(response.model_dump(exclude_unset=True))
+                                Response.model_validate(
+                                    response.model_dump(exclude_unset=True)
+                                )
                             )
                             usage = response.usage
                             yield ModelCompleted(
@@ -191,20 +206,27 @@ class OpenAICompatibleProvider(Provider):
                                     )
                                     for call in message.tool_calls or []
                                 ],
+                                message=message,
                                 usage=TokenUsage(
                                     input_tokens=usage.input_tokens if usage else 0,
                                     output_tokens=usage.output_tokens if usage else 0,
                                     cached_tokens=(
                                         usage.input_tokens_details.cached_tokens
-                                        if usage and usage.input_tokens_details else 0
+                                        if usage and usage.input_tokens_details
+                                        else 0
                                     ),
                                 ),
                             )
-                        elif event.type == "response.failed" or event.type == "response.incomplete":
+                        elif (
+                            event.type == "response.failed"
+                            or event.type == "response.incomplete"
+                        ):
                             response = event.response
                             error = response.error
                             yield ModelFailed(
-                                error=error.message if error else f"Response status: {response.status}"
+                                error=error.message
+                                if error
+                                else f"Response status: {response.status}"
                             )
                         elif event.type == "error":
                             yield ModelFailed(error=event.message)

@@ -1,5 +1,16 @@
 import os
 import sys
+from typing import AsyncIterator
+import asyncio
+
+from obsidian_harness.events import (
+    ExecutionFailed,
+    ExecutionFinished,
+    ExecutionStarted,
+    TextDelta,
+    ToolCallFailed,
+    ToolCallStarted,
+)
 
 from .agent import Agent
 from .config import LLMSettings
@@ -19,7 +30,7 @@ def create_provider() -> OpenAICompatibleProvider:
     return OpenAICompatibleProvider(api_key, settings.model, settings.api_url)
 
 
-def main() -> int:
+async def main() -> int:
     agent: Agent | None = None
     try:
         while True:
@@ -28,8 +39,21 @@ def main() -> int:
                 return 0
             if agent is None:
                 agent = Agent(create_provider(), TOOLS)
-            response = agent.send_message(prompt)
-            print("undefined" if response is None else response)
+            async for event in agent.stream(prompt):
+                match event:
+                    case ExecutionStarted():
+                        print("Execução Iniciada")
+                    case ToolCallStarted():
+                        print(f"Chamando ferramenta: {event.call.name}")
+                    case TextDelta():
+                        print(event.content, end="")
+                    case ToolCallFailed():
+                        print(f"Chamada de ferramenta falhou: {event.error}")
+                    case ExecutionFailed():
+                        print(f"Execução falhou: {event.error}")
+                    case ExecutionFinished():
+                        print()
+                        print("Execução Finalizada")
     except EOFError:
         return 0
     except KeyboardInterrupt:
@@ -38,4 +62,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    asyncio.run(main())
