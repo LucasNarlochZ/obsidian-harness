@@ -1,5 +1,4 @@
-import json
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -15,18 +14,10 @@ from obsidian_harness.provider import OpenAICompatibleProvider
 from obsidian_harness.tools import READ_FILE
 
 
-class FakeHTTPResponse:
-    def __init__(self, body):
-        self.body = json.dumps(body).encode()
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        return None
-
-    def read(self):
-        return self.body
+def sdk_response(body):
+    response = MagicMock()
+    response.model_dump.return_value = body
+    return response
 
 
 def test_provider_sends_responses_request_and_reads_text():
@@ -40,16 +31,17 @@ def test_provider_sends_responses_request_and_reads_text():
             ]},
         ],
     }
-    with patch("obsidian_harness.provider.urlopen", return_value=FakeHTTPResponse(body)) as send:
+    with patch("obsidian_harness.provider.OpenAI") as client:
+        send = client.return_value.__enter__.return_value.responses.create
+        send.return_value = sdk_response(body)
         result = provider.generate(
             [SystemMessage(role="system", content="Help"), UserMessage(role="user", content="Hi")],
             [READ_FILE.definition()],
         )
 
-    request = send.call_args.args[0]
-    payload = json.loads(request.data)
-    assert request.full_url == "https://example.com/v1/responses"
-    assert request.get_header("Authorization") == "Bearer secret"
+    payload = send.call_args.kwargs
+    assert client.call_args.kwargs["base_url"] == "https://example.com/v1"
+    assert client.call_args.kwargs["api_key"] == "secret"
     assert payload == {
         "model": "test-model",
         "input": [{"role": "system", "content": "Help"}, {"role": "user", "content": "Hi"}],
@@ -77,7 +69,9 @@ def test_provider_replays_output_and_tool_result():
     second = {"status": "completed", "output": [
         {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Summary"}]},
     ]}
-    with patch("obsidian_harness.provider.urlopen", side_effect=[FakeHTTPResponse(first), FakeHTTPResponse(second)]) as send:
+    with patch("obsidian_harness.provider.OpenAI") as client:
+        send = client.return_value.__enter__.return_value.responses.create
+        send.side_effect = [sdk_response(first), sdk_response(second)]
         result = provider.generate([UserMessage(role="user", content="Read it")], [])
         assert result.tool_calls == [ToolCall(id="call_1", type="function", function=FunctionCall(name="read_file", arguments='{"path":"note.md"}'))]
         followup = provider.generate([
@@ -86,7 +80,7 @@ def test_provider_replays_output_and_tool_result():
             ToolMessage(role="tool", tool_call_id="call_1", content='"contents"'),
         ], [])
 
-    payload = json.loads(send.call_args_list[1].args[0].data)
+    payload = send.call_args_list[1].kwargs
     assert payload["input"] == [
         {"role": "user", "content": "Read it"},
         *output,
@@ -97,6 +91,49 @@ def test_provider_replays_output_and_tool_result():
 
 def test_provider_rejects_incomplete_response():
     provider = OpenAICompatibleProvider(None, "test-model")
-    with patch("obsidian_harness.provider.urlopen", return_value=FakeHTTPResponse({"status": "incomplete", "output": []})):
+    with patch("obsidian_harness.provider.OpenAI") as client:
+        client.return_value.__enter__.return_value.responses.create.return_value = sdk_response(
+            {"status": "incomplete", "output": []}
+        )
         with pytest.raises(RuntimeError, match="Response status: incomplete"):
             provider.generate([UserMessage(role="user", content="Hi")], [])
+
+
+def test_provider_streams_text_and_completion():
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    provider = OpenAICompatibleProvider("secret", "test-model")
+    body = {"status": "completed", "output": [
+        {"type": "message", "content": [{"type": "output_text", "text": "Hello"}]},
+    ]}
+    response = sdk_response(body)
+    response.usage = SimpleNamespace(
+        input_tokens=3, output_tokens=1,
+        input_tokens_details=SimpleNamespace(cached_tokens=2),
+    )
+    events = [
+        SimpleNamespace(type="response.output_text.delta", delta="Hello"),
+        SimpleNamespace(type="response.completed", response=response),
+    ]
+    stream = MagicMock()
+    stream.__aenter__ = AsyncMock(return_value=stream)
+    stream.__aexit__ = AsyncMock(return_value=None)
+    stream.__aiter__.return_value = events
+    client = MagicMock()
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=None)
+    client.responses.create = AsyncMock(return_value=stream)
+    with patch("obsidian_harness.provider.AsyncOpenAI", return_value=client):
+        result = asyncio.run(collect_stream(provider))
+
+    assert [event.type for event in result] == ["model_started", "text_delta", "model_completed"]
+    assert result[1].content == "Hello"
+    assert result[2].text == "Hello"
+    assert result[2].usage.cached_tokens == 2
+    assert client.responses.create.call_args.kwargs["stream"] is True
+
+
+async def collect_stream(provider):
+    return [event async for event in provider.stream([UserMessage(role="user", content="Hi")], [])]

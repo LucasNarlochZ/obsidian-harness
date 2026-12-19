@@ -1,10 +1,16 @@
 from collections.abc import Sequence
-from typing import Protocol
-from urllib.request import Request, urlopen, HTTPError
+from typing import AsyncGenerator, Protocol
+
+from openai import AsyncOpenAI, OpenAI
 
 from pydantic import Field, JsonValue
 
+from obsidian_harness.events import (
+    ModelCompleted, ModelFailed, ModelStarted, ProviderEvent, TextDelta, TokenUsage,
+    ToolCall as ToolCallEvent,
+)
 from obsidian_harness.types.provider import Provider
+
 
 from .models import (
     AssistantMessage,
@@ -122,14 +128,14 @@ class OpenAICompatibleProvider(Provider):
         *,
         reasoning_effort: str | None = None,
     ) -> None:
-        self.api_key = api_key
         self.model = model
-        self.url = f"{base_url.rstrip('/')}/responses"
         self.reasoning_effort = reasoning_effort
+        self.api_key = api_key
+        self.base_url = base_url
 
-    def generate(
+    def _payload(
         self, messages: Sequence[Message], tools: Sequence[ToolDefinition]
-    ) -> AssistantMessage:
+    ) -> dict:
         payload = ResponseRequest(
             model=self.model,
             input=response_input(messages),
@@ -143,22 +149,64 @@ class OpenAICompatibleProvider(Provider):
                 }
                 for tool in tools
             ],
+            reasoning={"effort": self.reasoning_effort} if self.reasoning_effort else None,
         )
-        if self.reasoning_effort is not None:
-            payload.reasoning = {"effort": self.reasoning_effort}
-        headers = {"Content-Type": "application/json"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-        request = Request(
-            self.url,
-            data=payload.model_dump_json(exclude_none=True).encode("utf-8"),
-            headers=headers,
-            method="POST",
-        )
+        return payload.model_dump(exclude_none=True)
+
+    def generate(
+        self, messages: Sequence[Message], tools: Sequence[ToolDefinition]
+    ) -> AssistantMessage:
+        with OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=60.0,
+                    max_retries=0, _enforce_credentials=False) as client:
+            result = client.responses.create(**self._payload(messages, tools))
+        return assistant_message(Response.model_validate(result.model_dump(exclude_unset=True)))
+
+    async def stream(
+        self, messages: Sequence[Message], tools: Sequence[ToolDefinition]
+    ) -> AsyncGenerator[ProviderEvent]:
+        yield ModelStarted(model=self.model)
         try:
-            with urlopen(request, timeout=60) as response:
-                result = Response.model_validate_json(response.read())
-        except HTTPError as e:
-            print(e.read().decode("utf-8"))
-            raise
-        return assistant_message(result)
+            async with AsyncOpenAI(api_key=self.api_key, base_url=self.base_url, timeout=60.0,
+                    max_retries=0, _enforce_credentials=False) as client:
+                stream = await client.responses.create(
+                    **self._payload(messages, tools), stream=True
+                )
+                async with stream:
+                    async for event in stream:
+                        if event.type == "response.output_text.delta":
+                            yield TextDelta(content=event.delta)
+                        elif event.type == "response.completed":
+                            response = event.response
+                            message = assistant_message(
+                                Response.model_validate(response.model_dump(exclude_unset=True))
+                            )
+                            usage = response.usage
+                            yield ModelCompleted(
+                                text=message.content or "",
+                                tool_calls=[
+                                    ToolCallEvent(
+                                        id=call.id,
+                                        name=call.function.name,
+                                        arguments=call.function.arguments,
+                                    )
+                                    for call in message.tool_calls or []
+                                ],
+                                usage=TokenUsage(
+                                    input_tokens=usage.input_tokens if usage else 0,
+                                    output_tokens=usage.output_tokens if usage else 0,
+                                    cached_tokens=(
+                                        usage.input_tokens_details.cached_tokens
+                                        if usage and usage.input_tokens_details else 0
+                                    ),
+                                ),
+                            )
+                        elif event.type == "response.failed" or event.type == "response.incomplete":
+                            response = event.response
+                            error = response.error
+                            yield ModelFailed(
+                                error=error.message if error else f"Response status: {response.status}"
+                            )
+                        elif event.type == "error":
+                            yield ModelFailed(error=event.message)
+        except Exception as error:
+            yield ModelFailed(error=str(error))
