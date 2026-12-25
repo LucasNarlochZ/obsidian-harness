@@ -5,6 +5,7 @@ from time import monotonic
 from typing import AsyncGenerator
 from uuid import uuid4
 
+from obsidian_harness.config import AgentSettings
 from obsidian_harness.events import (
     AgentEvent,
     ExecutionFailed,
@@ -29,6 +30,7 @@ class Agent:
     def __init__(self, provider: Provider, tools: Mapping[str, RegisteredTool]) -> None:
         self.provider = provider
         self.tools = tools
+        self.max_turns_per_execution = AgentSettings().max_turns_per_execution
         self.messages: list[Message] = [
             SystemMessage(
                 role="system",
@@ -49,7 +51,7 @@ class Agent:
         ]
         definitions = [tool.definition() for tool in self.tools.values()]
 
-        for _ in range(5):
+        for _ in range(self.max_turns_per_execution):
             response = self.provider.generate(messages, definitions)
             messages.append(response)
             calls = response.tool_calls
@@ -93,7 +95,7 @@ class Agent:
         definitions = [tool.definition() for tool in self.tools.values()]
 
         yield ExecutionStarted(execution_id=execution_id)
-        for _ in range(5):
+        for _ in range(self.max_turns_per_execution):
             summary.model_calls += 1
             async for event in self.provider.stream(messages, definitions):
                 match event:

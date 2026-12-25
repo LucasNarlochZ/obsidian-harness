@@ -32,12 +32,13 @@ Settings can be supplied as environment variables or in a `.env` file in the wor
 | `LLM_API_KEY` | Bearer token for the API | None |
 | `LLM_MODEL` | Model name sent to the API | `gpt-4.1-mini` |
 | `LLM_API_URL` | Base URL of a Responses API compatible service, including `/v1` | `https://api.openai.com/v1` |
+| `MAX_TURNS_PER_EXECUTION` | Maximum model requests per prompt; must be a positive integer | `30` |
 
 Set `LLM_API_KEY` or `LLM_API_URL` before sending a prompt. A custom URL may be used without a key. The selected service must support `POST /responses` at that base URL, function tools, and the response output format. A chat completions only endpoint will not work.
 
 ## Runtime behavior and limits
 
-The assistant sends the current conversation and any requested file contents or directory listings to the selected API. It makes up to five response requests per prompt while handling tool calls. If the model still requests tools at that limit, the CLI prints `undefined`. API, file, and tool errors end the session with a nonzero exit status. Conversation history is lost when the process exits.
+The assistant sends the current conversation and any requested file contents or directory listings to the selected API. It makes up to `MAX_TURNS_PER_EXECUTION` response requests per prompt while handling tool calls. If the model still requests tools at that limit, the execution fails. Conversation history is lost when the process exits.
 
 ## Development
 

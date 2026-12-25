@@ -235,3 +235,16 @@ async def test_failed_execution_includes_summary():
     assert events[-1].summary.model == "test-model"
     assert events[-1].summary.model_calls == 1
     assert events[-1].summary.duration_ms >= 0
+
+
+@pytest.mark.asyncio
+async def test_stream_respects_max_turns_environment(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MAX_TURNS_PER_EXECUTION", "2")
+    call = ToolCall(id="1", name="read_file", arguments='{"path":"note.md"}')
+    provider, calls = make_provider(*[[completed(calls=[call])] for _ in range(3)])
+    tool = Tool("read_file", "Read a file", ReadFileArguments, Mock(return_value="note"))
+    events = await collect(Agent(provider, {"read_file": tool}))
+    assert len(calls) == 2
+    assert isinstance(events[-1], ExecutionFailed)
+    assert events[-1].summary.model_calls == 2

@@ -281,3 +281,12 @@ def test_agent_serializes_tool_result(make_agent, result):
         "1",
         result,
     )
+
+
+def test_send_message_respects_max_turns_environment(make_agent, monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MAX_TURNS_PER_EXECUTION", "2")
+    request = assistant_with_tools(tool_call("read_file", path="note.md"))
+    ctx = make_agent(request, request, assistant("Too late"))
+    assert ctx.send() is None
+    assert ctx.provider.call_count == 2
