@@ -52,16 +52,28 @@ class ExecutionStarted(BaseModel):
     execution_id: str
 
 
+class ExecutionSummary(BaseModel):
+    model: str | None = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    tool_calls: int = 0
+    failed_tool_calls: int = 0
+    model_calls: int = 0
+    duration_ms: int = 0
+
+
 class ExecutionFailed(BaseModel):
     type: Literal["execution_failed"] = "execution_failed"
     execution_id: str
     error: str
+    summary: ExecutionSummary = Field(default_factory=ExecutionSummary)
 
 
 class ExecutionFinished(BaseModel):
-    type: Literal["execution_started"] = "execution_started"
+    type: Literal["execution_finished"] = "execution_finished"
     execution_id: str
     text: str
+    summary: ExecutionSummary = Field(default_factory=ExecutionSummary)
 
 
 class ToolCallStarted(BaseModel):

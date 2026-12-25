@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 import json
 import os
+from time import monotonic
 from typing import AsyncGenerator
 from uuid import uuid4
 
@@ -9,6 +10,7 @@ from obsidian_harness.events import (
     ExecutionFailed,
     ExecutionFinished,
     ExecutionStarted,
+    ExecutionSummary,
     ModelCompleted,
     ModelFailed,
     ModelStarted,
@@ -77,6 +79,13 @@ class Agent:
 
     async def stream(self, message: str) -> AsyncGenerator[AgentEvent]:
         execution_id = str(uuid4())
+        started = monotonic()
+        summary = ExecutionSummary()
+
+        def finish_summary() -> ExecutionSummary:
+            summary.duration_ms = int((monotonic() - started) * 1000)
+            return summary.model_copy()
+
         messages: list[Message] = [
             *self.messages,
             UserMessage(role="user", content=message),
@@ -85,36 +94,47 @@ class Agent:
 
         yield ExecutionStarted(execution_id=execution_id)
         for _ in range(5):
+            summary.model_calls += 1
             async for event in self.provider.stream(messages, definitions):
                 match event:
                     case TextDelta():
                         yield event
                     case ModelStarted():
+                        summary.model = event.model
                         yield event
                     case ModelFailed():
                         yield ExecutionFailed(
-                            execution_id=execution_id, error=event.error
+                            execution_id=execution_id,
+                            error=event.error,
+                            summary=finish_summary(),
                         )
                         return
                     case ModelCompleted():
+                        summary.input_tokens += event.usage.input_tokens
+                        summary.output_tokens += event.usage.output_tokens
                         messages.append(event.message)
                         calls = event.tool_calls
                         if not calls:
                             self.messages = messages
                             yield ExecutionFinished(
-                                execution_id=execution_id, text=event.text
+                                execution_id=execution_id,
+                                text=event.text,
+                                summary=finish_summary(),
                             )
                             return
                         for call in calls:
+                            summary.tool_calls += 1
                             name = call.name
                             tool = self.tools.get(name)
                             if tool is None:
+                                summary.failed_tool_calls += 1
                                 yield ToolCallFailed(
                                     call_id=call.id, error=f"Tool not found: {name}"
                                 )
                                 yield ExecutionFailed(
                                     execution_id=execution_id,
                                     error=f"Tool not found: {name}",
+                                    summary=finish_summary(),
                                 )
 
                                 return
@@ -125,6 +145,7 @@ class Agent:
                                 output = tool.execute(arguments)
                                 result = json.dumps(output, ensure_ascii=False)
                             except Exception as e:
+                                summary.failed_tool_calls += 1
                                 yield ToolCallFailed(call_id=call.id, error=str(e))
                                 result = json.dumps({"error": str(e)}, ensure_ascii=False)
                             else:
@@ -141,4 +162,5 @@ class Agent:
         yield ExecutionFailed(
             execution_id=execution_id,
             error="Execution limit reached",
+            summary=finish_summary(),
         )
