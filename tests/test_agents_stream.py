@@ -3,6 +3,9 @@ from unittest.mock import Mock
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
+
 from obsidian_harness.agent import Agent
 from obsidian_harness.events import (
     ExecutionFailed,
@@ -90,11 +93,15 @@ async def test_stream_executes_tool_and_sends_result_to_provider():
         ToolCallStarted(call=call),
         ToolCallCompleted(call_id="call-1", result=json.dumps("note contents")),
     ]
-    assert events[3] == ExecutionFinished(execution_id=events[0].execution_id, text="Done")
+    assert events[3] == ExecutionFinished(
+        execution_id=events[0].execution_id, text="Done"
+    )
     assert calls[1][0] == [
         *calls[0][0],
         request.message,
-        ToolMessage(role="tool", tool_call_id="call-1", content=json.dumps("note contents")),
+        ToolMessage(
+            role="tool", tool_call_id="call-1", content=json.dumps("note contents")
+        ),
     ]
     assert calls[0][1] == calls[1][1] == [tool.definition()]
 
@@ -118,19 +125,23 @@ async def test_stream_reports_unknown_tool_and_stops():
 
     assert events[1:] == [
         ToolCallFailed(call_id="missing-1", error="Tool not found: missing"),
-        ExecutionFailed(execution_id=events[0].execution_id, error="Tool not found: missing"),
+        ExecutionFailed(
+            execution_id=events[0].execution_id, error="Tool not found: missing"
+        ),
     ]
     assert len(calls) == 1
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("arguments", ["{", '{}', '{"path": 42}'])
+@pytest.mark.parametrize("arguments", ["{", "{}", '{"path": 42}'])
 async def test_stream_reports_invalid_tool_arguments_to_model(arguments):
     handler = Mock()
     tool = Tool("read_file", "Read a file", ReadFileArguments, handler)
     call = ToolCall(id="invalid-1", name="read_file", arguments=arguments)
     request = completed(calls=[call])
-    provider, calls = make_provider([request], [completed("Please provide a valid path")])
+    provider, calls = make_provider(
+        [request], [completed("Please provide a valid path")]
+    )
 
     events = await collect(Agent(provider, {"read_file": tool}))
 
@@ -143,7 +154,9 @@ async def test_stream_reports_invalid_tool_arguments_to_model(arguments):
         execution_id=events[0].execution_id, text="Please provide a valid path"
     )
     assert calls[1][0][-1] == ToolMessage(
-        role="tool", tool_call_id=call.id, content=json.dumps({"error": events[2].error}, ensure_ascii=False)
+        role="tool",
+        tool_call_id=call.id,
+        content=json.dumps({"error": events[2].error}, ensure_ascii=False),
     )
 
 
@@ -152,7 +165,9 @@ async def test_stream_reports_tool_execution_failure_to_model():
     handler = Mock(side_effect=PermissionError("Permission denied"))
     tool = Tool("read_file", "Read a file", ReadFileArguments, handler)
     call = ToolCall(id="failed-1", name="read_file", arguments='{"path":"note.md"}')
-    provider, calls = make_provider([completed(calls=[call])], [completed("Access denied")])
+    provider, calls = make_provider(
+        [completed(calls=[call])], [completed("Access denied")]
+    )
 
     events = await collect(Agent(provider, {"read_file": tool}))
 
@@ -187,7 +202,9 @@ async def test_stream_can_retry_after_invalid_arguments():
         ToolCallStarted(call=retry),
         ToolCallCompleted(call_id=retry.id, result='"note contents"'),
     ]
-    assert events[5] == ExecutionFinished(execution_id=events[0].execution_id, text="Done")
+    assert events[5] == ExecutionFinished(
+        execution_id=events[0].execution_id, text="Done"
+    )
     assert calls[2][0][-1] == ToolMessage(
         role="tool", tool_call_id=retry.id, content='"note contents"'
     )

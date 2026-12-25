@@ -18,3 +18,8 @@ dev = [
 
 [tool.pytest.ini_options]
 asyncio_default_fixture_loop_scope = "fixture-scope"
+markers = [
+    "unit: deterministic unit tests",
+    "integration: integration tests",
+    "eval: evaluations using real LLMs",
+]

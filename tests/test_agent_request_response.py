@@ -2,8 +2,15 @@ import json
 
 import pytest
 
+pytestmark = pytest.mark.unit
+
 from conftest import DIRECTORY_CONTENT, FILE_CONTENT, SYSTEM, USER, ProviderCall
-from obsidian_harness.models import AssistantMessage, FunctionCall, ToolCall, ToolMessage
+from obsidian_harness.models import (
+    AssistantMessage,
+    FunctionCall,
+    ToolCall,
+    ToolMessage,
+)
 from obsidian_harness.tools import ReadFileArguments
 
 

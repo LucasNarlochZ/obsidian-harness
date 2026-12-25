@@ -1,5 +1,9 @@
 from obsidian_harness.config import LLMSettings
 
+import pytest
+
+pytestmark = pytest.mark.unit
+
 
 def test_default_model_uses_openai(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
