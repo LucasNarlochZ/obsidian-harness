@@ -1,0 +1,47 @@
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from obsidian_harness.agent import Agent
+from obsidian_harness.events import ExecutionFailed, ExecutionFinished
+from evals.records import append_record
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    if report.when == "call":
+        item.eval_report = report
+
+
+@pytest.fixture(autouse=True)
+def record_executions(request, monkeypatch):
+    executions = []
+    original = Agent.stream
+
+    async def stream(agent, message):
+        async for event in original(agent, message):
+            if isinstance(event, (ExecutionFinished, ExecutionFailed)):
+                executions.append(event)
+            yield event
+
+    monkeypatch.setattr(Agent, "stream", stream)
+    yield
+    if not executions:
+        return
+    root = Path(__file__).resolve().parents[2]
+    commit = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"], cwd=root,
+        capture_output=True, text=True, check=False,
+    )
+    report = getattr(request.node, "eval_report", None)
+    for event in executions:
+        append_record(
+            root / "tests" / "evals" / "results.jsonl",
+            request.node.name.removeprefix("test_"),
+            commit.stdout.strip() if commit.returncode == 0 else None,
+            bool(report and report.passed and isinstance(event, ExecutionFinished)),
+            event.summary,
+        )
