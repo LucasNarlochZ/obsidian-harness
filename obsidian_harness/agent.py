@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 import json
+import os
 from typing import AsyncGenerator
 from uuid import uuid4
 
@@ -27,7 +28,16 @@ class Agent:
         self.provider = provider
         self.tools = tools
         self.messages: list[Message] = [
-            SystemMessage(role="system", content="You are an Obsidian assistant."),
+            SystemMessage(
+                role="system",
+                content=(
+                    "You are an Obsidian assistant.\n"
+                    f"You operate within a restricted workspace: {os.getcwd()}.\n"
+                    "All filesystem paths are relative to the workspace root.\n"
+                    'Use "." to inspect the current directory. '
+                    "Directory listings are limited to 100 entries; inspect specific directories when needed."
+                ),
+            ),
         ]
 
     def send_message(self, message: str) -> str | None:

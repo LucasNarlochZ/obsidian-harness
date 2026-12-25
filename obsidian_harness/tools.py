@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 import os
+from pathlib import Path
 from typing import Generic, Literal, Protocol, TypedDict, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -23,6 +24,11 @@ class DirectoryEntry(TypedDict):
     name: str
     path: str
     type: Literal["directory", "symlink", "file"]
+
+
+class DirectoryListing(TypedDict):
+    entries: list[DirectoryEntry]
+    truncated: bool
 
 
 Arguments = TypeVar("Arguments", bound=BaseModel)
@@ -56,17 +62,27 @@ class Tool(Generic[Arguments, Result]):
         return self.handler(self.parameters.model_validate_json(arguments))
 
 
+def workspace_path(path: str) -> Path:
+    root = Path.cwd().resolve()
+    resolved = (root / path).resolve()
+    if not resolved.is_relative_to(root):
+        raise ValueError("Path is outside the workspace")
+    return resolved
+
+
 def read_file(arguments: ReadFileArguments) -> str:
-    with open(arguments.path, encoding="utf-8", errors="replace", newline="") as file:
+    with open(workspace_path(arguments.path), encoding="utf-8", errors="replace", newline="") as file:
         return file.read()
 
 
-def list_directory(arguments: ListDirectoryArguments) -> list[DirectoryEntry]:
-    directories = [os.path.abspath(arguments.path)]
+def list_directory(arguments: ListDirectoryArguments) -> DirectoryListing:
+    directories = [str(workspace_path(arguments.path))]
     entries: list[DirectoryEntry] = []
     while directories:
         with os.scandir(directories.pop()) as directory:
             for entry in directory:
+                if len(entries) == 100:
+                    return {"entries": entries, "truncated": True}
                 if entry.is_dir(follow_symlinks=False):
                     kind = "directory"
                     if arguments.recursive:
@@ -76,7 +92,7 @@ def list_directory(arguments: ListDirectoryArguments) -> list[DirectoryEntry]:
                 else:
                     kind = "file"
                 entries.append({"name": entry.name, "path": entry.path, "type": kind})
-    return entries
+    return {"entries": entries, "truncated": False}
 
 
 READ_FILE = Tool(
@@ -87,7 +103,7 @@ READ_FILE = Tool(
 )
 LIST_DIRECTORY = Tool(
     name="list_directory",
-    description="Lists files and directories at a given path",
+    description="Lists up to 100 files and directories within the workspace, reporting if results were truncated",
     parameters=ListDirectoryArguments,
     handler=list_directory,
 )

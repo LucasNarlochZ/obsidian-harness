@@ -12,16 +12,16 @@ export LLM_API_KEY='your-openai-api-key'
 uv run python -m obsidian_harness
 ```
 
-Ask a question such as `Summarize /path/to/vault/notes/week.md` or `List the files in /path/to/vault/notes`. Enter `exit` or press Ctrl+D to close the session.
+Run the assistant from your workspace, then ask a question such as `Summarize notes/week.md` or `List the files in .`. Enter `exit` or press Ctrl+D to close the session.
 
 ## What it does
 
 - Reads the full contents of a file with the `read_file` tool.
-- Lists files and directories with the `list_directory` tool. Listings are shallow unless the model requests `recursive: true`.
+- Lists up to 100 files and directories with the `list_directory` tool, reporting when results are truncated. Listings are shallow unless the model requests `recursive: true`.
 - Sends prompts and tool results to an LLM through the [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create), including requests for local function calls.
 - Keeps conversation history in memory while the CLI is running, including response output items needed for follow-up requests. API requests use `store: false`.
 
-Paths may be absolute or relative to the process working directory. The tools can access any path that the process can read; they are not limited to an Obsidian vault or Markdown files. The assistant does not write files.
+The process working directory is the workspace root. Tools can access paths inside it, including absolute paths, but reject paths and symlinks that resolve outside it. The assistant does not write files.
 
 ## Configuration
 

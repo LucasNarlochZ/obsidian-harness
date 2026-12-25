@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import os
 from typing import Sequence
 from unittest.mock import Mock
 
@@ -23,7 +24,13 @@ from obsidian_harness.types.provider import Provider
 
 SYSTEM = SystemMessage(
     role="system",
-    content="You are an Obsidian assistant.",
+    content=(
+        "You are an Obsidian assistant.\n"
+        f"You operate within a restricted workspace: {os.getcwd()}.\n"
+        "All filesystem paths are relative to the workspace root.\n"
+        'Use "." to inspect the current directory. '
+        "Directory listings are limited to 100 entries; inspect specific directories when needed."
+    ),
 )
 
 USER = UserMessage(
