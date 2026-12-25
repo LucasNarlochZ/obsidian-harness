@@ -121,3 +121,73 @@ async def test_stream_reports_unknown_tool_and_stops():
         ExecutionFailed(execution_id=events[0].execution_id, error="Tool not found: missing"),
     ]
     assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("arguments", ["{", '{}', '{"path": 42}'])
+async def test_stream_reports_invalid_tool_arguments_to_model(arguments):
+    handler = Mock()
+    tool = Tool("read_file", "Read a file", ReadFileArguments, handler)
+    call = ToolCall(id="invalid-1", name="read_file", arguments=arguments)
+    request = completed(calls=[call])
+    provider, calls = make_provider([request], [completed("Please provide a valid path")])
+
+    events = await collect(Agent(provider, {"read_file": tool}))
+
+    handler.assert_not_called()
+    assert events[1] == ToolCallStarted(call=call)
+    assert isinstance(events[2], ToolCallFailed)
+    assert events[2].call_id == call.id
+    assert events[2].error
+    assert events[3] == ExecutionFinished(
+        execution_id=events[0].execution_id, text="Please provide a valid path"
+    )
+    assert calls[1][0][-1] == ToolMessage(
+        role="tool", tool_call_id=call.id, content=json.dumps({"error": events[2].error}, ensure_ascii=False)
+    )
+
+
+@pytest.mark.asyncio
+async def test_stream_reports_tool_execution_failure_to_model():
+    handler = Mock(side_effect=PermissionError("Permission denied"))
+    tool = Tool("read_file", "Read a file", ReadFileArguments, handler)
+    call = ToolCall(id="failed-1", name="read_file", arguments='{"path":"note.md"}')
+    provider, calls = make_provider([completed(calls=[call])], [completed("Access denied")])
+
+    events = await collect(Agent(provider, {"read_file": tool}))
+
+    handler.assert_called_once_with(ReadFileArguments(path="note.md"))
+    assert events[1:] == [
+        ToolCallStarted(call=call),
+        ToolCallFailed(call_id=call.id, error="Permission denied"),
+        ExecutionFinished(execution_id=events[0].execution_id, text="Access denied"),
+    ]
+    assert calls[1][0][-1] == ToolMessage(
+        role="tool", tool_call_id=call.id, content='{"error": "Permission denied"}'
+    )
+
+
+@pytest.mark.asyncio
+async def test_stream_can_retry_after_invalid_arguments():
+    handler = Mock(return_value="note contents")
+    tool = Tool("read_file", "Read a file", ReadFileArguments, handler)
+    invalid = ToolCall(id="invalid", name="read_file", arguments="{}")
+    retry = ToolCall(id="retry", name="read_file", arguments='{"path":"note.md"}')
+    provider, calls = make_provider(
+        [completed(calls=[invalid])],
+        [completed(calls=[retry])],
+        [completed("Done")],
+    )
+
+    events = await collect(Agent(provider, {"read_file": tool}))
+
+    handler.assert_called_once_with(ReadFileArguments(path="note.md"))
+    assert isinstance(events[2], ToolCallFailed)
+    assert events[3:5] == [
+        ToolCallStarted(call=retry),
+        ToolCallCompleted(call_id=retry.id, result='"note contents"'),
+    ]
+    assert events[5] == ExecutionFinished(execution_id=events[0].execution_id, text="Done")
+    assert calls[2][0][-1] == ToolMessage(
+        role="tool", tool_call_id=retry.id, content='"note contents"'
+    )

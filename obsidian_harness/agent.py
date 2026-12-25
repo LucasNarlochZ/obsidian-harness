@@ -113,18 +113,17 @@ class Agent:
                             yield ToolCallStarted(call=call)
                             try:
                                 output = tool.execute(arguments)
+                                result = json.dumps(output, ensure_ascii=False)
                             except Exception as e:
                                 yield ToolCallFailed(call_id=call.id, error=str(e))
-                                output = "Arquivo não encontrado"
-                            yield ToolCallCompleted(
-                                call_id=call.id,
-                                result=json.dumps(output, ensure_ascii=False),
-                            )
+                                result = json.dumps({"error": str(e)}, ensure_ascii=False)
+                            else:
+                                yield ToolCallCompleted(call_id=call.id, result=result)
                             messages.append(
                                 ToolMessage(
                                     role="tool",
                                     tool_call_id=call.id,
-                                    content=json.dumps(output, ensure_ascii=False),
+                                    content=result,
                                 )
                             )
 
