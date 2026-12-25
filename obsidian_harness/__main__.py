@@ -3,6 +3,7 @@ import sys
 from typing import AsyncIterator
 import asyncio
 
+from obsidian_harness.composition import create_provider
 from obsidian_harness.events import (
     ExecutionFailed,
     ExecutionFinished,
@@ -13,21 +14,7 @@ from obsidian_harness.events import (
 )
 
 from .agent import Agent
-from .config import LLMSettings
-from .provider import OpenAICompatibleProvider
 from .tools import TOOLS
-
-
-def create_provider() -> OpenAICompatibleProvider:
-
-    settings = LLMSettings()
-    api_key = settings.api_key
-    if not api_key and not settings.api_url:
-        raise ValueError("Set LLM_API_KEY or LLM_API_URL before sending a prompt.")
-    if not settings.api_url:
-        return OpenAICompatibleProvider(api_key, settings.model)
-
-    return OpenAICompatibleProvider(api_key, settings.model, settings.api_url)
 
 
 async def main() -> int:
