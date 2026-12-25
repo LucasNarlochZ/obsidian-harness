@@ -5,7 +5,7 @@ import pytest
 
 from obsidian_harness.agent import Agent
 from obsidian_harness.events import ExecutionFailed, ExecutionFinished
-from evals.records import append_record
+from evals.records import append_record, trace_stream
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -22,9 +22,10 @@ def record_executions(request, monkeypatch):
     original = Agent.stream
 
     async def stream(agent, message):
-        async for event in original(agent, message):
+        trace = []
+        async for event in trace_stream(original(agent, message), message, trace):
             if isinstance(event, (ExecutionFinished, ExecutionFailed)):
-                executions.append(event)
+                executions.append((event, trace))
             yield event
 
     monkeypatch.setattr(Agent, "stream", stream)
@@ -37,11 +38,12 @@ def record_executions(request, monkeypatch):
         capture_output=True, text=True, check=False,
     )
     report = getattr(request.node, "eval_report", None)
-    for event in executions:
+    for event, trace in executions:
         append_record(
             root / "tests" / "evals" / "results.jsonl",
             request.node.name.removeprefix("test_"),
             commit.stdout.strip() if commit.returncode == 0 else None,
             bool(report and report.passed and isinstance(event, ExecutionFinished)),
             event.summary,
+            trace,
         )
