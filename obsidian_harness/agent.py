@@ -149,7 +149,9 @@ class Agent:
                             except Exception as e:
                                 summary.failed_tool_calls += 1
                                 yield ToolCallFailed(call_id=call.id, error=str(e))
-                                result = json.dumps({"error": str(e)}, ensure_ascii=False)
+                                result = json.dumps(
+                                    {"error": str(e)}, ensure_ascii=False
+                                )
                             else:
                                 yield ToolCallCompleted(call_id=call.id, result=result)
                             messages.append(
