@@ -1,6 +1,7 @@
-import asyncio
 import json
 from unittest.mock import Mock
+
+import pytest
 
 from obsidian_harness.agent import Agent
 from obsidian_harness.events import (
@@ -44,20 +45,18 @@ def make_provider(*event_sequences):
     return provider, calls
 
 
-def collect(agent):
-    async def run():
-        return [event async for event in agent.stream("Read my note")]
-
-    return asyncio.run(run())
+async def collect(agent):
+    return [event async for event in agent.stream("Read my note")]
 
 
-def test_stream_forwards_model_events_and_finishes_execution():
+@pytest.mark.asyncio
+async def test_stream_forwards_model_events_and_finishes_execution():
     started = ModelStarted(model="test-model")
     deltas = [TextDelta(content="Hello"), TextDelta(content=" world")]
     provider, calls = make_provider([started, *deltas, completed("Hello world")])
     agent = Agent(provider, {})
 
-    events = collect(agent)
+    events = await collect(agent)
 
     assert isinstance(events[0], ExecutionStarted)
     assert events[1:4] == [started, *deltas]
@@ -70,7 +69,8 @@ def test_stream_forwards_model_events_and_finishes_execution():
     assert agent.messages == [*calls[0][0], completed("Hello world").message]
 
 
-def test_stream_executes_tool_and_sends_result_to_provider():
+@pytest.mark.asyncio
+async def test_stream_executes_tool_and_sends_result_to_provider():
     handler = Mock(return_value="note contents")
     tool = Tool(
         name="read_file",
@@ -83,7 +83,7 @@ def test_stream_executes_tool_and_sends_result_to_provider():
     provider, calls = make_provider([request], [completed("Done")])
     agent = Agent(provider, {"read_file": tool})
 
-    events = collect(agent)
+    events = await collect(agent)
 
     handler.assert_called_once_with(ReadFileArguments(path="note.md"))
     assert events[1:3] == [
@@ -99,9 +99,10 @@ def test_stream_executes_tool_and_sends_result_to_provider():
     assert calls[0][1] == calls[1][1] == [tool.definition()]
 
 
-def test_stream_translates_model_failure_to_execution_failure():
+@pytest.mark.asyncio
+async def test_stream_translates_model_failure_to_execution_failure():
     provider, _ = make_provider([ModelFailed(error="provider unavailable")])
-    events = collect(Agent(provider, {}))
+    events = await collect(Agent(provider, {}))
 
     assert len(events) == 2
     assert events[1] == ExecutionFailed(
@@ -109,10 +110,11 @@ def test_stream_translates_model_failure_to_execution_failure():
     )
 
 
-def test_stream_reports_unknown_tool_and_stops():
+@pytest.mark.asyncio
+async def test_stream_reports_unknown_tool_and_stops():
     call = ToolCall(id="missing-1", name="missing", arguments="{}")
     provider, calls = make_provider([completed(calls=[call])])
-    events = collect(Agent(provider, {}))
+    events = await collect(Agent(provider, {}))
 
     assert events[1:] == [
         ToolCallFailed(call_id="missing-1", error="Tool not found: missing"),

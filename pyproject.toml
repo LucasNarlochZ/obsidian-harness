@@ -11,4 +11,10 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["ty>=1,<2"]
+dev = [
+    "pytest-asyncio>=1.5.0",
+    "ty>=1,<2",
+]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "fixture-scope"
