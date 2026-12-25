@@ -1,0 +1,121 @@
+import asyncio
+import json
+from unittest.mock import Mock
+
+from obsidian_harness.agent import Agent
+from obsidian_harness.events import (
+    ExecutionFailed,
+    ExecutionFinished,
+    ExecutionStarted,
+    ModelCompleted,
+    ModelFailed,
+    ModelStarted,
+    TextDelta,
+    TokenUsage,
+    ToolCall,
+    ToolCallCompleted,
+    ToolCallFailed,
+    ToolCallStarted,
+)
+from obsidian_harness.models import AssistantMessage, ToolMessage, UserMessage
+from obsidian_harness.tools import ReadFileArguments, Tool
+
+
+def completed(text="", calls=None):
+    return ModelCompleted(
+        text=text,
+        tool_calls=calls or [],
+        usage=TokenUsage(input_tokens=1, output_tokens=1),
+        message=AssistantMessage(role="assistant", content=text),
+    )
+
+
+def make_provider(*event_sequences):
+    sequences = iter(event_sequences)
+    calls = []
+
+    async def stream(messages, tools):
+        calls.append((list(messages), list(tools)))
+        for event in next(sequences):
+            yield event
+
+    provider = Mock()
+    provider.stream.side_effect = stream
+    return provider, calls
+
+
+def collect(agent):
+    async def run():
+        return [event async for event in agent.stream("Read my note")]
+
+    return asyncio.run(run())
+
+
+def test_stream_forwards_model_events_and_finishes_execution():
+    started = ModelStarted(model="test-model")
+    deltas = [TextDelta(content="Hello"), TextDelta(content=" world")]
+    provider, calls = make_provider([started, *deltas, completed("Hello world")])
+    agent = Agent(provider, {})
+
+    events = collect(agent)
+
+    assert isinstance(events[0], ExecutionStarted)
+    assert events[1:4] == [started, *deltas]
+    assert events[4] == ExecutionFinished(
+        execution_id=events[0].execution_id, text="Hello world"
+    )
+    assert len(events) == 5
+    assert calls[0][0][-1] == UserMessage(role="user", content="Read my note")
+    assert calls[0][1] == []
+    assert agent.messages == [*calls[0][0], completed("Hello world").message]
+
+
+def test_stream_executes_tool_and_sends_result_to_provider():
+    handler = Mock(return_value="note contents")
+    tool = Tool(
+        name="read_file",
+        description="Read a file",
+        parameters=ReadFileArguments,
+        handler=handler,
+    )
+    call = ToolCall(id="call-1", name="read_file", arguments='{"path":"note.md"}')
+    request = completed(calls=[call])
+    provider, calls = make_provider([request], [completed("Done")])
+    agent = Agent(provider, {"read_file": tool})
+
+    events = collect(agent)
+
+    handler.assert_called_once_with(ReadFileArguments(path="note.md"))
+    assert events[1:3] == [
+        ToolCallStarted(call=call),
+        ToolCallCompleted(call_id="call-1", result=json.dumps("note contents")),
+    ]
+    assert events[3] == ExecutionFinished(execution_id=events[0].execution_id, text="Done")
+    assert calls[1][0] == [
+        *calls[0][0],
+        request.message,
+        ToolMessage(role="tool", tool_call_id="call-1", content=json.dumps("note contents")),
+    ]
+    assert calls[0][1] == calls[1][1] == [tool.definition()]
+
+
+def test_stream_translates_model_failure_to_execution_failure():
+    provider, _ = make_provider([ModelFailed(error="provider unavailable")])
+    events = collect(Agent(provider, {}))
+
+    assert len(events) == 2
+    assert events[1] == ExecutionFailed(
+        execution_id=events[0].execution_id, error="provider unavailable"
+    )
+
+
+def test_stream_reports_unknown_tool_and_stops():
+    call = ToolCall(id="missing-1", name="missing", arguments="{}")
+    provider, calls = make_provider([completed(calls=[call])])
+    events = collect(Agent(provider, {}))
+
+    assert events[1:] == [
+        ToolCallFailed(call_id="missing-1", error="Tool not found: missing"),
+        ExecutionFailed(execution_id=events[0].execution_id, error="Tool not found: missing"),
+    ]
+    assert len(calls) == 1
