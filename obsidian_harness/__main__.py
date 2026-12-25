@@ -31,7 +31,9 @@ async def main() -> int:
                     case ExecutionStarted():
                         print("Execução Iniciada")
                     case ToolCallStarted():
-                        print(f"Chamando ferramenta: {event.call.name}")
+                        print(
+                            f"Chamando ferramenta: {event.call.name}, {event.call.arguments}"
+                        )
                     case TextDelta():
                         print(event.content, end="")
                     case ToolCallFailed():
