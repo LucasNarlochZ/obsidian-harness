@@ -42,7 +42,10 @@ async def main() -> int:
                         print(f"Execução falhou: {event.error}")
                     case ExecutionFinished():
                         print()
-                        print("Execução Finalizada")
+                        print(f"Execução Finalizada")
+                        print(
+                            f"Output tokens: {event.summary.output_tokens}, Total Context: {event.summary.input_tokens}"
+                        )
     except EOFError:
         return 0
     except KeyboardInterrupt:
