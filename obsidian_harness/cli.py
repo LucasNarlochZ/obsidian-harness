@@ -10,6 +10,7 @@ from obsidian_harness.events import (
     ToolCallFailed,
     ToolCallStarted,
 )
+from obsidian_harness.models import AssistantMessage, UserMessage
 from obsidian_harness.types.repository import SessionRepository
 
 
@@ -32,9 +33,14 @@ class CLI:
                         print(f"{session.id}  {session.name}")
                     continue
                 if prompt == "resume_session":
-                    requested_id = input("Session id: ")
+                    requested_id = input("Session id: ").strip()
                     if any(session.id == requested_id for session in await self.sessions.list_sessions()):
                         session_id = requested_id
+                        for message in await self.sessions.list_messages(session_id):
+                            if isinstance(message, UserMessage):
+                                print(f"You: {message.content}")
+                            elif isinstance(message, AssistantMessage) and message.content:
+                                print(f"Assistant: {message.content}")
                     else:
                         print("Desired session does not exist")
                     continue

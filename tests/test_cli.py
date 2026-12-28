@@ -30,3 +30,25 @@ async def test_cli_names_lists_and_resumes_sessions(monkeypatch, capsys):
     output = capsys.readouterr().out
     assert f"{existing_id}  Existing session" in output
     assert f"{sessions[1].id}  first prompt" in output
+
+
+@pytest.mark.asyncio
+async def test_resume_trims_id_and_renders_conversation(monkeypatch, capsys):
+    from obsidian_harness.cli import CLI
+    from obsidian_harness.models import AssistantMessage, ToolMessage, UserMessage
+
+    repository = InMemorySessionRepository()
+    session_id = await repository.create_session("Earlier question")
+    await repository.append_message(session_id, UserMessage(role="user", content="Earlier question"))
+    await repository.append_message(session_id, AssistantMessage(role="assistant", content="Earlier answer"))
+    await repository.append_message(session_id, ToolMessage(role="tool", tool_call_id="call", content="internal result"))
+    await repository.append_message(session_id, AssistantMessage(role="assistant", content=None))
+    prompts = iter(["resume_session", f"  {session_id}\t", "exit"])
+    monkeypatch.setattr("builtins.input", lambda _: next(prompts))
+
+    cli = CLI(repository, lambda: cast(HarnessAgent, None))
+    assert await cli.run() == 0
+    output = capsys.readouterr().out
+    assert "You: Earlier question\nAssistant: Earlier answer\n" in output
+    assert "internal result" not in output
+    assert "Desired session does not exist" not in output
