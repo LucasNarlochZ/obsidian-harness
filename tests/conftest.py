@@ -6,6 +6,8 @@ from unittest.mock import Mock
 import pytest
 
 from obsidian_harness.agent import Agent
+from obsidian_harness.in_memory_session_repository import InMemorySessionRepository
+from obsidian_harness.events import ModelCompleted, TokenUsage, ToolCall
 from obsidian_harness.models import (
     AssistantMessage,
     Message,
@@ -79,6 +81,18 @@ class MockProvider(Provider):
                 "Unexpected provider call: no responses remaining"
             ) from None
 
+    async def stream(self, messages, tools):
+        response = self.generate(messages, tools)
+        yield ModelCompleted(
+            text=response.content or "",
+            tool_calls=[
+                ToolCall(id=call.id, name=call.function.name, arguments=call.function.arguments)
+                for call in response.tool_calls or []
+            ],
+            usage=TokenUsage(input_tokens=0, output_tokens=0),
+            message=response,
+        )
+
     @property
     def call_count(self) -> int:
         return len(self.calls)
@@ -104,8 +118,9 @@ class AgentContext:
     def definitions(self) -> list[ToolDefinition]:
         return [tool.definition() for tool in self.tools.values()]
 
-    def send(self, content: str = USER.content):
-        return self.agent.send_message(content)
+    async def send(self, content: str = USER.content):
+        session_id = await self.agent.session_repository.create_session()
+        return [event async for event in self.agent.stream(session_id, content)]
 
 
 @pytest.fixture
@@ -132,7 +147,7 @@ def make_agent():
         provider = MockProvider(responses)
 
         return AgentContext(
-            agent=Agent(provider, tools),
+            agent=Agent(provider, tools, InMemorySessionRepository()),
             provider=provider,
             tools=tools,
             read_file=read_file,

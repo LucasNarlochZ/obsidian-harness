@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from obsidian_harness.agent import Agent
+from obsidian_harness.in_memory_session_repository import InMemorySessionRepository
 from obsidian_harness.composition import create_provider
 from obsidian_harness.events import ExecutionFailed, ExecutionFinished
 from obsidian_harness.tools import TOOLS
@@ -18,11 +19,12 @@ def workspace(monkeypatch):
 
 @pytest.fixture
 def agent():
-    return Agent(create_provider(), TOOLS)
+    return Agent(create_provider(), TOOLS, InMemorySessionRepository())
 
 
 async def answer(agent, prompt):
-    async for event in agent.stream(prompt):
+    session_id = await agent.session_repository.create_session()
+    async for event in agent.stream(session_id, prompt):
         if isinstance(event, ExecutionFailed):
             pytest.fail(f"Agent execution failed: {event.error}")
         if isinstance(event, ExecutionFinished):

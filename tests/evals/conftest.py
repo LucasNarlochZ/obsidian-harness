@@ -21,9 +21,9 @@ def record_executions(request, monkeypatch):
     executions = []
     original = Agent.stream
 
-    async def stream(agent, message):
+    async def stream(agent, session_id, message):
         trace = []
-        async for event in trace_stream(original(agent, message), message, trace):
+        async for event in trace_stream(original(agent, session_id, message), message, trace):
             if isinstance(event, (ExecutionFinished, ExecutionFailed)):
                 executions.append((event, trace))
             yield event

@@ -10,6 +10,7 @@ pytestmark = pytest.mark.eval
 
 from pathlib import Path
 from obsidian_harness.agent import Agent
+from obsidian_harness.in_memory_session_repository import InMemorySessionRepository
 from obsidian_harness.composition import create_provider
 from obsidian_harness.tools import TOOLS
 
@@ -23,7 +24,7 @@ def workspace(monkeypatch):
 
 @pytest.fixture
 def agent():
-    return Agent(create_provider(), TOOLS)
+    return Agent(create_provider(), TOOLS, InMemorySessionRepository())
 
 
 @pytest.mark.asyncio
@@ -31,7 +32,8 @@ async def test_can_list_local_files(agent):
     prompt = "what is in the current directory?"
     events_by_type = defaultdict(list)
 
-    async for event in agent.stream(prompt):
+    session_id = await agent.session_repository.create_session()
+    async for event in agent.stream(session_id, prompt):
         events_by_type[type(event)].append(event)
 
     assert ExecutionFinished in events_by_type
@@ -50,7 +52,8 @@ async def test_answer_garden_open_date(agent):
     prompt = "When will the community garden open?"
     events_by_type = defaultdict(list)
 
-    async for event in agent.stream(prompt):
+    session_id = await agent.session_repository.create_session()
+    async for event in agent.stream(session_id, prompt):
         events_by_type[type(event)].append(event)
 
     assert ExecutionFinished in events_by_type

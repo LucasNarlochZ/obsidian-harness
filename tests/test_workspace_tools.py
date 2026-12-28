@@ -1,11 +1,18 @@
 import pytest
 
+from obsidian_harness.in_memory_session_repository import InMemorySessionRepository
+from obsidian_harness.models import SystemMessage
 from obsidian_harness.tools import ListDirectoryArguments, ReadFileArguments, list_directory, read_file
 
 
-def test_system_prompt_identifies_workspace(make_agent, monkeypatch, tmp_path):
+@pytest.mark.asyncio
+async def test_system_prompt_identifies_workspace(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    prompt = make_agent().agent.messages[0].content
+    repository = InMemorySessionRepository()
+    session_id = await repository.create_session()
+    message = (await repository.list_messages(session_id))[0]
+    assert isinstance(message, SystemMessage)
+    prompt = message.content
     assert str(tmp_path) in prompt
     assert '"."' in prompt
 

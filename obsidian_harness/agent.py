@@ -21,65 +21,25 @@ from obsidian_harness.events import (
     ToolCallStarted,
 )
 from obsidian_harness.types.provider import Provider
+from obsidian_harness.types.repository import SessionRepository
 
-from .models import Message, SystemMessage, ToolMessage, UserMessage
+from .models import Message, ToolMessage, UserMessage
 from .tools import RegisteredTool
 
 
 class Agent:
-    def __init__(self, provider: Provider, tools: Mapping[str, RegisteredTool]) -> None:
+    def __init__(
+        self,
+        provider: Provider,
+        tools: Mapping[str, RegisteredTool],
+        session_repository: SessionRepository,
+    ) -> None:
         self.provider = provider
         self.tools = tools
         self.max_turns_per_execution = AgentSettings().max_turns_per_execution
-        self.messages: list[Message] = [
-            SystemMessage(
-                role="system",
-                content=(
-                    "You are an Obsidian assistant.\n"
-                    f"You operate within a restricted workspace: {os.getcwd()}.\n"
-                    "All filesystem paths are relative to the workspace root.\n"
-                    'Use "." to inspect the current directory. '
-                    "Directory listings are limited to 100 entries; inspect specific directories when needed."
-                ),
-            ),
-        ]
+        self.session_repository = session_repository
 
-    def send_message(self, message: str) -> str | None:
-        messages: list[Message] = [
-            *self.messages,
-            UserMessage(role="user", content=message),
-        ]
-        definitions = [tool.definition() for tool in self.tools.values()]
-
-        for _ in range(self.max_turns_per_execution):
-            response = self.provider.generate(messages, definitions)
-            messages.append(response)
-            calls = response.tool_calls
-            if not calls:
-                self.messages = messages
-                return response.content
-
-            for call in calls:
-                name = call.function.name
-                tool = self.tools.get(name)
-                if tool is None:
-                    raise ValueError(f"Tool not found: {name}")
-
-                arguments = call.function.arguments
-                print(f"Executando tool: {name}, args: {arguments}")
-                output = tool.execute(arguments)
-                messages.append(
-                    ToolMessage(
-                        role="tool",
-                        tool_call_id=call.id,
-                        content=json.dumps(output, ensure_ascii=False),
-                    )
-                )
-
-        self.messages = messages
-        return None
-
-    async def stream(self, message: str) -> AsyncGenerator[AgentEvent]:
+    async def stream(self, session_id: str, message: str) -> AsyncGenerator[AgentEvent]:
         execution_id = str(uuid4())
         started = monotonic()
         summary = ExecutionSummary()
@@ -88,14 +48,16 @@ class Agent:
             summary.duration_ms = int((monotonic() - started) * 1000)
             return summary.model_copy()
 
-        messages: list[Message] = [
-            *self.messages,
-            UserMessage(role="user", content=message),
-        ]
+        await self.session_repository.append_message(
+            session_id, UserMessage(role="user", content=message)
+        )
         definitions = [tool.definition() for tool in self.tools.values()]
 
         yield ExecutionStarted(execution_id=execution_id)
         for _ in range(self.max_turns_per_execution):
+            messages: list[Message] = await self.session_repository.list_messages(
+                session_id
+            )
             summary.model_calls += 1
             async for event in self.provider.stream(messages, definitions):
                 match event:
@@ -114,10 +76,11 @@ class Agent:
                     case ModelCompleted():
                         summary.input_tokens += event.usage.input_tokens
                         summary.output_tokens += event.usage.output_tokens
-                        messages.append(event.message)
+                        await self.session_repository.append_message(
+                            session_id, event.message
+                        )
                         calls = event.tool_calls
                         if not calls:
-                            self.messages = messages
                             yield ExecutionFinished(
                                 execution_id=execution_id,
                                 text=event.text,
@@ -154,15 +117,15 @@ class Agent:
                                 )
                             else:
                                 yield ToolCallCompleted(call_id=call.id, result=result)
-                            messages.append(
-                                ToolMessage(
-                                    role="tool",
-                                    tool_call_id=call.id,
-                                    content=result,
-                                )
+                            tool_message = ToolMessage(
+                                role="tool",
+                                tool_call_id=call.id,
+                                content=result,
+                            )
+                            await self.session_repository.append_message(
+                                session_id, tool_message
                             )
 
-                        self.messages = messages
         yield ExecutionFailed(
             execution_id=execution_id,
             error="Execution limit reached",
