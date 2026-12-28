@@ -14,7 +14,7 @@ async def test_sessions_store_ordered_messages_independently():
     await repository.append_message(first, message)
 
     assert first != second
-    assert await repository.list_sessions() == [first, second]
+    assert [session.id for session in await repository.list_sessions()] == [first, second]
     assert (await repository.list_messages(first))[1:] == [message]
     assert len(await repository.list_messages(second)) == 1
     assert (await repository.list_messages(first))[0].role == "system"

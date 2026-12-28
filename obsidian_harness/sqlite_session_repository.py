@@ -4,7 +4,7 @@ from uuid import uuid4
 from pydantic import TypeAdapter
 
 from obsidian_harness.models import Message, SystemMessage
-from obsidian_harness.types.repository import SessionRepository
+from obsidian_harness.types.repository import SESSION_NAME_LIMIT, Session, SessionRepository
 
 
 import aiosqlite
@@ -27,11 +27,11 @@ class SQLiteSessionRepository(SessionRepository):
     def __init__(self, connection: aiosqlite.Connection):
         self.connection = connection
 
-    async def create_session(self):
+    async def create_session(self, name: str = "") -> str:
         session_id = str(uuid4())
 
         await self.connection.execute(
-            "INSERT INTO sessions (id) VALUES (?)", (session_id,)
+            "INSERT INTO sessions (id, name) VALUES (?, ?)", (session_id, name[:SESSION_NAME_LIMIT])
         )
 
         await self.append_message(session_id, system_prompt)
@@ -59,8 +59,8 @@ class SQLiteSessionRepository(SessionRepository):
 
         return [message_adapter.validate_json(row["payload"]) for row in rows]
 
-    async def list_sessions(self) -> list[str]:
-        async with self.connection.execute("SELECT id FROM sessions") as cursor:
+    async def list_sessions(self) -> list[Session]:
+        async with self.connection.execute("SELECT id, name FROM sessions ORDER BY rowid") as cursor:
             rows = await cursor.fetchall()
 
-        return [row["id"] for row in rows]
+        return [Session(id=row["id"], name=row["name"]) for row in rows]

@@ -71,7 +71,7 @@ async def test_stream_forwards_model_events_and_finishes_execution():
     assert len(events) == 5
     assert calls[0][0][-1] == UserMessage(role="user", content="Read my note")
     assert calls[0][1] == []
-    session_id = (await agent.session_repository.list_sessions())[0]
+    session_id = (await agent.session_repository.list_sessions())[0].id
     assert await agent.session_repository.list_messages(session_id) == [
         *calls[0][0], completed("Hello world").message
     ]
