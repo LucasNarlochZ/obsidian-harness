@@ -1,11 +1,11 @@
 from collections.abc import Mapping
 import json
-import os
 from time import monotonic
 from typing import AsyncGenerator
 from uuid import uuid4
 
 from obsidian_harness.config import AgentSettings
+from obsidian_harness.context_manager import ContextManager
 from obsidian_harness.events import (
     AgentEvent,
     ExecutionFailed,
@@ -33,11 +33,13 @@ class Agent:
         provider: Provider,
         tools: Mapping[str, RegisteredTool],
         session_repository: SessionRepository,
+        context_manager: ContextManager,
     ) -> None:
         self.provider = provider
         self.tools = tools
         self.max_turns_per_execution = AgentSettings().max_turns_per_execution
         self.session_repository = session_repository
+        self.context_manager = context_manager
 
     async def stream(self, session_id: str, message: str) -> AsyncGenerator[AgentEvent]:
         execution_id = str(uuid4())
@@ -55,7 +57,7 @@ class Agent:
 
         yield ExecutionStarted(execution_id=execution_id)
         for _ in range(self.max_turns_per_execution):
-            messages: list[Message] = await self.session_repository.list_messages(
+            messages: list[Message] = await self.context_manager.build_context(
                 session_id
             )
             summary.model_calls += 1
@@ -131,3 +133,6 @@ class Agent:
             error="Execution limit reached",
             summary=finish_summary(),
         )
+
+    def get_context_size(self):
+        return self.context_manager.get_context_size()

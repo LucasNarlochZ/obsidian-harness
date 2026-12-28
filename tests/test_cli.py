@@ -19,8 +19,11 @@ async def test_cli_names_lists_and_resumes_sessions(monkeypatch, capsys):
         async def stream(self, session_id, prompt):
             yield session_id, prompt
 
+        def get_context_size(self):
+            return 0
+
     received = []
-    cli = CLI(repository, lambda: cast(HarnessAgent, Agent()))
+    cli = CLI(repository, cast(HarnessAgent, Agent()))
     monkeypatch.setattr(cli, "display_event", received.append)
     assert await cli.run() == 0
 
@@ -46,9 +49,25 @@ async def test_resume_trims_id_and_renders_conversation(monkeypatch, capsys):
     prompts = iter(["resume_session", f"  {session_id}\t", "exit"])
     monkeypatch.setattr("builtins.input", lambda _: next(prompts))
 
-    cli = CLI(repository, lambda: cast(HarnessAgent, None))
+    cli = CLI(repository, cast(HarnessAgent, None))
     assert await cli.run() == 0
     output = capsys.readouterr().out
     assert "You: Earlier question\nAssistant: Earlier answer\n" in output
     assert "internal result" not in output
     assert "Desired session does not exist" not in output
+
+
+@pytest.mark.asyncio
+async def test_composition_initializes_agent_before_cli_runs(monkeypatch, tmp_path):
+    from obsidian_harness import composition
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    provider = object()
+    monkeypatch.setattr(composition, "create_provider", lambda: provider)
+    cli, connection = await composition.create_cli()
+    try:
+        assert isinstance(cli.agent, HarnessAgent)
+        assert cli.agent.provider is provider
+        assert cli.agent.session_repository is cli.sessions
+    finally:
+        await connection.close()

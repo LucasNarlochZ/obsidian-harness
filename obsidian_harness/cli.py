@@ -1,5 +1,4 @@
 import sys
-from collections.abc import Callable
 
 from obsidian_harness.agent import Agent
 from obsidian_harness.events import (
@@ -15,12 +14,11 @@ from obsidian_harness.types.repository import SessionRepository
 
 
 class CLI:
-    def __init__(self, sessions: SessionRepository, create_agent: Callable[[], Agent]):
+    def __init__(self, sessions: SessionRepository, agent: Agent):
         self.sessions = sessions
-        self.create_agent = create_agent
+        self.agent = agent
 
     async def run(self) -> int:
-        agent: Agent | None = None
         session_id: str | None = None
         try:
             while True:
@@ -34,22 +32,27 @@ class CLI:
                     continue
                 if prompt == "resume_session":
                     requested_id = input("Session id: ").strip()
-                    if any(session.id == requested_id for session in await self.sessions.list_sessions()):
+                    if any(
+                        session.id == requested_id
+                        for session in await self.sessions.list_sessions()
+                    ):
                         session_id = requested_id
                         for message in await self.sessions.list_messages(session_id):
                             if isinstance(message, UserMessage):
                                 print(f"You: {message.content}")
-                            elif isinstance(message, AssistantMessage) and message.content:
+                            elif (
+                                isinstance(message, AssistantMessage)
+                                and message.content
+                            ):
                                 print(f"Assistant: {message.content}")
                     else:
                         print("Desired session does not exist")
                     continue
                 if session_id is None:
                     session_id = await self.sessions.create_session(prompt)
-                if agent is None:
-                    agent = self.create_agent()
-                async for event in agent.stream(session_id, prompt):
+                async for event in self.agent.stream(session_id, prompt):
                     self.display_event(event)
+                print(f"Total Context: {self.agent.get_context_size()}")
         except EOFError:
             return 0
         except KeyboardInterrupt:
@@ -72,4 +75,4 @@ class CLI:
             case ExecutionFinished():
                 print()
                 print("Execution finished")
-                print(f"Output tokens: {event.summary.output_tokens}, Total Context: {event.summary.input_tokens}")
+                print(f"Output tokens: {event.summary.output_tokens}")
