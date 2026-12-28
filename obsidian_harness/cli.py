@@ -1,0 +1,69 @@
+import sys
+from collections.abc import Callable
+
+from obsidian_harness.agent import Agent
+from obsidian_harness.events import (
+    ExecutionFailed,
+    ExecutionFinished,
+    ExecutionStarted,
+    TextDelta,
+    ToolCallFailed,
+    ToolCallStarted,
+)
+from obsidian_harness.types.repository import SessionRepository
+
+
+class CLI:
+    def __init__(self, sessions: SessionRepository, create_agent: Callable[[], Agent]):
+        self.sessions = sessions
+        self.create_agent = create_agent
+
+    async def run(self) -> int:
+        agent: Agent | None = None
+        session_id: str | None = None
+        try:
+            while True:
+                prompt = input("You: ")
+                if prompt == "exit":
+                    return 0
+                if prompt == "list_sessions":
+                    print("Sessions:")
+                    for session in await self.sessions.list_sessions():
+                        print(f"{session.id}  {session.name}")
+                    continue
+                if prompt == "resume_session":
+                    requested_id = input("Session id: ")
+                    if any(session.id == requested_id for session in await self.sessions.list_sessions()):
+                        session_id = requested_id
+                    else:
+                        print("Desired session does not exist")
+                    continue
+                if session_id is None:
+                    session_id = await self.sessions.create_session(prompt)
+                if agent is None:
+                    agent = self.create_agent()
+                async for event in agent.stream(session_id, prompt):
+                    self.display_event(event)
+        except EOFError:
+            return 0
+        except KeyboardInterrupt:
+            print(file=sys.stderr)
+            return 130
+
+    @staticmethod
+    def display_event(event):
+        match event:
+            case ExecutionStarted():
+                print("Execution started")
+            case ToolCallStarted():
+                print(f"Calling tool: {event.call.name}, {event.call.arguments}")
+            case TextDelta():
+                print(event.content, end="")
+            case ToolCallFailed():
+                print(f"Tool call failed: {event.error}")
+            case ExecutionFailed():
+                print(f"Execution failed: {event.error}")
+            case ExecutionFinished():
+                print()
+                print("Execution finished")
+                print(f"Output tokens: {event.summary.output_tokens}, Total Context: {event.summary.input_tokens}")

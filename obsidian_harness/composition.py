@@ -1,3 +1,6 @@
+import os
+from pathlib import Path
+
 from obsidian_harness.config import LLMSettings
 from obsidian_harness.provider import OpenAICompatibleProvider
 import aiosqlite
@@ -38,3 +41,16 @@ async def create_connection(path: str) -> aiosqlite.Connection:
     await connection.commit()
 
     return connection
+
+
+async def create_cli():
+    from obsidian_harness.agent import Agent
+    from obsidian_harness.cli import CLI
+    from obsidian_harness.sqlite_session_repository import SQLiteSessionRepository
+    from obsidian_harness.tools import TOOLS
+
+    data_dir = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "obsidian"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    connection = await create_connection(str(data_dir / "sessions.db"))
+    repository = SQLiteSessionRepository(connection)
+    return CLI(repository, lambda: Agent(create_provider(), TOOLS, repository)), connection
