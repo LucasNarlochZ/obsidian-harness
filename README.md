@@ -4,7 +4,25 @@ Obsidian Harness is a terminal AI assistant for exploring local notes. It can re
 
 ## Quick start
 
-Use Python 3.10 or newer and `uv`. From the project directory:
+Use Python 3.10 or newer and `uv`. Initialize a new database from the project directory by running both migrations once:
+
+```sh
+python - <<'PYCODE'
+import os
+import sqlite3
+from pathlib import Path
+
+data_dir = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "obsidian"
+data_dir.mkdir(parents=True, exist_ok=True)
+with sqlite3.connect(data_dir / "sessions.db") as connection:
+    for name in ("initial_migration.sql", "create_session_name_column.sql"):
+        connection.executescript((Path("obsidian_harness/migrations") / name).read_text())
+PYCODE
+```
+
+For an existing database without the `name` column, run only `create_session_name_column.sql`. Do not run it again if the column already exists; the migration is not repeatable.
+
+Then start the assistant:
 
 ```sh
 uv sync
