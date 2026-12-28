@@ -4,7 +4,11 @@ from uuid import uuid4
 from pydantic import TypeAdapter
 
 from obsidian_harness.models import Message, SystemMessage
-from obsidian_harness.types.repository import SESSION_NAME_LIMIT, Session, SessionRepository
+from obsidian_harness.types.repository import (
+    SESSION_NAME_LIMIT,
+    Session,
+    SessionRepository,
+)
 
 
 import aiosqlite
@@ -19,6 +23,9 @@ system_prompt = SystemMessage(
         "All filesystem paths are relative to the workspace root.\n"
         'Use "." to inspect the current directory. '
         "Directory listings are limited to 100 entries; inspect specific directories when needed."
+        "Never present inferred file contents as verified facts."
+        "If a tool output is truncated, assume that omitted portions may contain unexpected data."
+        "When asked about a specific line or section that is not visible in the tool output, retrieve that section explicitly or state that you cannot verify its contents."
     ),
 )
 
@@ -31,7 +38,8 @@ class SQLiteSessionRepository(SessionRepository):
         session_id = str(uuid4())
 
         await self.connection.execute(
-            "INSERT INTO sessions (id, name) VALUES (?, ?)", (session_id, name[:SESSION_NAME_LIMIT])
+            "INSERT INTO sessions (id, name) VALUES (?, ?)",
+            (session_id, name[:SESSION_NAME_LIMIT]),
         )
 
         await self.append_message(session_id, system_prompt)
@@ -60,7 +68,9 @@ class SQLiteSessionRepository(SessionRepository):
         return [message_adapter.validate_json(row["payload"]) for row in rows]
 
     async def list_sessions(self) -> list[Session]:
-        async with self.connection.execute("SELECT id, name FROM sessions ORDER BY rowid") as cursor:
+        async with self.connection.execute(
+            "SELECT id, name FROM sessions ORDER BY rowid"
+        ) as cursor:
             rows = await cursor.fetchall()
 
         return [Session(id=row["id"], name=row["name"]) for row in rows]
