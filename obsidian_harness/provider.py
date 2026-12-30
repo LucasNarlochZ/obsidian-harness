@@ -171,7 +171,7 @@ class OpenAICompatibleProvider(Provider):
 
     async def stream(
         self, messages: Sequence[Message], tools: Sequence[ToolDefinition]
-    ) -> AsyncGenerator[ProviderEvent]:
+    ) -> AsyncGenerator[ProviderEvent, None]:
         yield ModelStarted(model=self.model)
         try:
             async with AsyncOpenAI(

@@ -41,7 +41,7 @@ class Agent:
         self.session_repository = session_repository
         self.context_manager = context_manager
 
-    async def stream(self, session_id: str, message: str) -> AsyncGenerator[AgentEvent]:
+    async def stream(self, session_id: str, message: str) -> AsyncGenerator[AgentEvent, None]:
         execution_id = str(uuid4())
         started = monotonic()
         summary = ExecutionSummary()
