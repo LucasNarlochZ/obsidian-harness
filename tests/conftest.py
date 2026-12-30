@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from obsidian_harness.agent import Agent
+from obsidian_harness.context_manager import ContextBudget, ContextManager
 from obsidian_harness.in_memory_session_repository import InMemorySessionRepository
 from obsidian_harness.events import ModelCompleted, TokenUsage, ToolCall
 from obsidian_harness.models import (
@@ -145,9 +146,10 @@ def make_agent():
         }
 
         provider = MockProvider(responses)
+        repository = InMemorySessionRepository()
 
         return AgentContext(
-            agent=Agent(provider, tools, InMemorySessionRepository()),
+            agent=Agent(provider, tools, repository, ContextManager(repository, ContextBudget())),
             provider=provider,
             tools=tools,
             read_file=read_file,

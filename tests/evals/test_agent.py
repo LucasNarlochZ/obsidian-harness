@@ -10,6 +10,7 @@ pytestmark = pytest.mark.eval
 
 from pathlib import Path
 from obsidian_harness.agent import Agent
+from obsidian_harness.context_manager import ContextBudget, ContextManager
 from obsidian_harness.in_memory_session_repository import InMemorySessionRepository
 from obsidian_harness.composition import create_provider
 from obsidian_harness.tools import TOOLS
@@ -24,7 +25,8 @@ def workspace(monkeypatch):
 
 @pytest.fixture
 def agent():
-    return Agent(create_provider(), TOOLS, InMemorySessionRepository())
+    repository = InMemorySessionRepository()
+    return Agent(create_provider(), TOOLS, repository, ContextManager(repository, ContextBudget()))
 
 
 @pytest.mark.asyncio
