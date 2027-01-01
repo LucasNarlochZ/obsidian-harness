@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from obsidian_harness.agent import Agent
-from obsidian_harness.composition import create_connection, create_provider
+from obsidian_harness.composition import create_connection
 from obsidian_harness.config import AgentSettings
 from obsidian_harness.context_manager import ContextBudget, ContextManager
 from obsidian_harness.events import ExecutionFailed, ExecutionFinished, ToolCallStarted
@@ -13,6 +13,7 @@ from obsidian_harness.in_memory_session_repository import InMemorySessionReposit
 from obsidian_harness.models import ToolMessage
 from obsidian_harness.sqlite_session_repository import SQLiteSessionRepository
 from obsidian_harness.tools import TOOLS
+from evals.provider import create_eval_provider
 
 
 pytestmark = [pytest.mark.eval, pytest.mark.asyncio]
@@ -21,7 +22,7 @@ MIGRATIONS = Path(__file__).resolve().parents[2] / "obsidian_harness" / "migrati
 
 
 @pytest.fixture(autouse=True)
-def workspace(monkeypatch, tmp_path):
+def workspace(monkeypatch, tmp_path, provider_settings):
     path = tmp_path / "workspace"
     path.mkdir()
     monkeypatch.chdir(path)
@@ -30,10 +31,10 @@ def workspace(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def agent():
+def agent(provider_settings):
     settings = AgentSettings(max_tool_output_tokens=200)
     repository = InMemorySessionRepository()
-    return Agent(create_provider(), TOOLS, settings, repository, ContextManager(repository, ContextBudget(), settings))
+    return Agent(create_eval_provider(provider_settings), TOOLS, settings, repository, ContextManager(repository, ContextBudget(), settings))
 
 
 async def run(agent, session_id, prompt):
@@ -116,7 +117,7 @@ async def test_ctx_05_multiple_offloaded_outputs(agent, workspace):
     assert len(references) >= 2
 
 
-async def test_ctx_06_session_restoration(workspace, tmp_path):
+async def test_ctx_06_session_restoration(workspace, tmp_path, provider_settings):
     (workspace / "small.txt").write_text("Recovery code: periwinkle\n", encoding="utf-8")
     database = str(tmp_path / "sessions.db")
     settings = AgentSettings(max_tool_output_tokens=200)
@@ -125,7 +126,7 @@ async def test_ctx_06_session_restoration(workspace, tmp_path):
         for migration in ("initial_migration.sql", "create_session_name_column.sql"):
             await connection.executescript((MIGRATIONS / migration).read_text())
         repository = SQLiteSessionRepository(connection)
-        agent = Agent(create_provider(), TOOLS, settings, repository, ContextManager(repository, ContextBudget(), settings))
+        agent = Agent(create_eval_provider(provider_settings), TOOLS, settings, repository, ContextManager(repository, ContextBudget(), settings))
         session_id = await repository.create_session()
         answer, calls = await run(agent, session_id, "Read small.txt and tell me its recovery code.")
         assert "periwinkle" in answer
@@ -136,7 +137,7 @@ async def test_ctx_06_session_restoration(workspace, tmp_path):
     connection = await create_connection(database)
     try:
         repository = SQLiteSessionRepository(connection)
-        restored = Agent(create_provider(), TOOLS, settings, repository, ContextManager(repository, ContextBudget(), settings))
+        restored = Agent(create_eval_provider(provider_settings), TOOLS, settings, repository, ContextManager(repository, ContextBudget(), settings))
         answer, _ = await run(restored, session_id, "What recovery code did we just read? Reply with only the code.")
         assert answer.rstrip(".") == "periwinkle"
     finally:

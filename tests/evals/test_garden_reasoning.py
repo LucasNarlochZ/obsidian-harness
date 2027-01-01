@@ -6,7 +6,7 @@ from obsidian_harness.agent import Agent
 from obsidian_harness.config import AgentSettings
 from obsidian_harness.context_manager import ContextBudget, ContextManager
 from obsidian_harness.in_memory_session_repository import InMemorySessionRepository
-from obsidian_harness.composition import create_provider
+from evals.provider import create_eval_provider
 from obsidian_harness.events import ExecutionFailed, ExecutionFinished
 from obsidian_harness.tools import TOOLS
 
@@ -15,15 +15,15 @@ pytestmark = [pytest.mark.eval, pytest.mark.asyncio]
 
 
 @pytest.fixture(autouse=True)
-def workspace(monkeypatch):
+def workspace(monkeypatch, provider_settings):
     monkeypatch.chdir(Path(__file__).resolve().parent.parent / "sample_vault")
 
 
 @pytest.fixture
-def agent():
+def agent(provider_settings):
     repository = InMemorySessionRepository()
     settings = AgentSettings()
-    return Agent(create_provider(), TOOLS, settings, repository, ContextManager(repository, ContextBudget(), settings))
+    return Agent(create_eval_provider(provider_settings), TOOLS, settings, repository, ContextManager(repository, ContextBudget(), settings))
 
 
 async def answer(agent, prompt):
