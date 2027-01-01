@@ -32,16 +32,19 @@ class Agent:
         self,
         provider: Provider,
         tools: Mapping[str, RegisteredTool],
+        settings: AgentSettings,
         session_repository: SessionRepository,
         context_manager: ContextManager,
     ) -> None:
         self.provider = provider
         self.tools = tools
-        self.max_turns_per_execution = AgentSettings().max_turns_per_execution
+        self.settings = settings
         self.session_repository = session_repository
         self.context_manager = context_manager
 
-    async def stream(self, session_id: str, message: str) -> AsyncGenerator[AgentEvent, None]:
+    async def stream(
+        self, session_id: str, message: str
+    ) -> AsyncGenerator[AgentEvent, None]:
         execution_id = str(uuid4())
         started = monotonic()
         summary = ExecutionSummary()
@@ -56,7 +59,7 @@ class Agent:
         definitions = [tool.definition() for tool in self.tools.values()]
 
         yield ExecutionStarted(execution_id=execution_id)
-        for _ in range(self.max_turns_per_execution):
+        for _ in range(self.settings.max_turns_per_execution):
             messages: list[Message] = await self.context_manager.build_context(
                 session_id
             )
@@ -110,7 +113,11 @@ class Agent:
                             yield ToolCallStarted(call=call)
                             try:
                                 output = tool.execute(arguments)
-                                result = json.dumps(output, ensure_ascii=False)
+                                result = (
+                                    output
+                                    if isinstance(output, str)
+                                    else json.dumps(output, ensure_ascii=False)
+                                )
                             except Exception as e:
                                 summary.failed_tool_calls += 1
                                 yield ToolCallFailed(call_id=call.id, error=str(e))

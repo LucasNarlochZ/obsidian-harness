@@ -1,11 +1,13 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 import os
+from itertools import islice
 from pathlib import Path
 from typing import Generic, Literal, Protocol, TypedDict, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .config import AgentSettings
 from .models import FunctionDefinition, ToolDefinition
 
 
@@ -13,9 +15,18 @@ class ReadFileArguments(BaseModel):
     model_config = ConfigDict(strict=True, json_schema_extra={"additionalProperties": False})
 
     path: str
+    start_line: int | None = Field(default=None, ge=1, description="First line to read, inclusive (1-based)")
+    end_line: int | None = Field(default=None, ge=1, description="Last line to read, inclusive (1-based)")
+
+    @model_validator(mode="after")
+    def validate_range(self):
+        if self.start_line is not None and self.end_line is not None and self.start_line > self.end_line:
+            raise ValueError("start_line must not exceed end_line")
+        return self
 
 
-class ListDirectoryArguments(ReadFileArguments):
+class ListDirectoryArguments(BaseModel):
+    model_config = ConfigDict(strict=True, json_schema_extra={"additionalProperties": False})
     path: str = Field(description="Directory path")
     recursive: bool = False
 
@@ -71,8 +82,15 @@ def workspace_path(path: str) -> Path:
 
 
 def read_file(arguments: ReadFileArguments) -> str:
-    with open(workspace_path(arguments.path), encoding="utf-8", errors="replace", newline="") as file:
-        return file.read()
+    root = Path.cwd().resolve()
+    path = (root / arguments.path).resolve()
+    output_dir = AgentSettings().tool_outputs_dir.resolve()
+    if not path.is_relative_to(root) and not path.is_relative_to(output_dir):
+        raise ValueError("Path is outside the workspace and tool outputs directory")
+    with open(path, encoding="utf-8", errors="replace", newline="") as file:
+        if arguments.start_line is None and arguments.end_line is None:
+            return file.read()
+        return "".join(islice(file, (arguments.start_line or 1) - 1, arguments.end_line))
 
 
 def list_directory(arguments: ListDirectoryArguments) -> DirectoryListing:
@@ -97,7 +115,7 @@ def list_directory(arguments: ListDirectoryArguments) -> DirectoryListing:
 
 READ_FILE = Tool(
     name="read_file",
-    description="Reads the contents of a file",
+    description="Reads a file from the workspace or tool outputs directory, optionally selecting an inclusive 1-based line range",
     parameters=ReadFileArguments,
     handler=read_file,
 )

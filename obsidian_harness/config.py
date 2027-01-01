@@ -1,4 +1,5 @@
-from pydantic import Field
+from pathlib import Path
+from pydantic import Field, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -18,3 +19,12 @@ class AgentSettings(BaseSettings):
     )
 
     max_turns_per_execution: int = Field(default=30, gt=0)
+
+    data_dir: Path = Path.home() / ".local" / "share" / "obsidian-harness"
+
+    max_tool_output_tokens: int = 8192
+
+    @computed_field
+    @property
+    def tool_outputs_dir(self) -> Path:
+        return self.data_dir / "tool_outputs"

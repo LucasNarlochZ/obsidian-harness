@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-from obsidian_harness.config import LLMSettings
+from obsidian_harness.config import AgentSettings, LLMSettings
 from obsidian_harness.provider import OpenAICompatibleProvider
 import aiosqlite
 
@@ -37,13 +37,14 @@ async def create_cli():
     from obsidian_harness.sqlite_session_repository import SQLiteSessionRepository
     from obsidian_harness.tools import TOOLS
 
-    data_dir = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "obsidian"
-    data_dir.mkdir(parents=True, exist_ok=True)
-    connection = await create_connection(str(data_dir / "sessions.db"))
+    settings = AgentSettings()
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+
+    connection = await create_connection(str(settings.data_dir / "sessions.db"))
     try:
         repository = SQLiteSessionRepository(connection)
-        context_manager = ContextManager(repository, ContextBudget())
-        agent = Agent(create_provider(), TOOLS, repository, context_manager)
+        context_manager = ContextManager(repository, ContextBudget(), settings)
+        agent = Agent(create_provider(), TOOLS, settings, repository, context_manager)
         return CLI(repository, agent), connection
     except Exception:
         await connection.close()
