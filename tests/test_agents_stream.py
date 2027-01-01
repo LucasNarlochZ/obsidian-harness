@@ -7,6 +7,7 @@ pytestmark = pytest.mark.unit
 
 
 from obsidian_harness.agent import Agent
+from obsidian_harness.config import AgentSettings
 from obsidian_harness.context_manager import ContextBudget, ContextManager
 from obsidian_harness.in_memory_session_repository import InMemorySessionRepository
 from obsidian_harness.events import (
@@ -57,7 +58,8 @@ async def collect(agent):
 
 def make_agent(provider, tools):
     repository = InMemorySessionRepository()
-    return Agent(provider, tools, repository, ContextManager(repository, ContextBudget()))
+    settings = AgentSettings()
+    return Agent(provider, tools, settings, repository, ContextManager(repository, ContextBudget(), settings))
 
 
 @pytest.mark.asyncio
@@ -102,7 +104,7 @@ async def test_stream_executes_tool_and_sends_result_to_provider():
     handler.assert_called_once_with(ReadFileArguments(path="note.md"))
     assert events[1:3] == [
         ToolCallStarted(call=call),
-        ToolCallCompleted(call_id="call-1", result=json.dumps("note contents")),
+        ToolCallCompleted(call_id="call-1", result="note contents"),
     ]
     assert events[3] == ExecutionFinished(
         execution_id=events[0].execution_id, text="Done", summary=events[-1].summary
@@ -111,7 +113,7 @@ async def test_stream_executes_tool_and_sends_result_to_provider():
         *calls[0][0],
         request.message,
         ToolMessage(
-            role="tool", tool_call_id="call-1", content=json.dumps("note contents")
+            role="tool", tool_call_id="call-1", content="note contents"
         ),
     ]
     assert calls[0][1] == calls[1][1] == [tool.definition()]
@@ -211,13 +213,13 @@ async def test_stream_can_retry_after_invalid_arguments():
     assert isinstance(events[2], ToolCallFailed)
     assert events[3:5] == [
         ToolCallStarted(call=retry),
-        ToolCallCompleted(call_id=retry.id, result='"note contents"'),
+        ToolCallCompleted(call_id=retry.id, result="note contents"),
     ]
     assert events[5] == ExecutionFinished(
         execution_id=events[0].execution_id, text="Done", summary=events[-1].summary
     )
     assert calls[2][0][-1] == ToolMessage(
-        role="tool", tool_call_id=retry.id, content='"note contents"'
+        role="tool", tool_call_id=retry.id, content="note contents"
     )
 
 

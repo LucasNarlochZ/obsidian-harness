@@ -4,8 +4,16 @@ from pathlib import Path
 import pytest
 
 from obsidian_harness.agent import Agent
+from obsidian_harness.config import LLMSettings
 from obsidian_harness.events import ExecutionFailed, ExecutionFinished
 from evals.records import append_record, trace_stream
+
+
+@pytest.fixture(autouse=True)
+def require_provider(workspace):
+    settings = LLMSettings()
+    if not settings.api_key and not settings.api_url:
+        pytest.skip("Live evaluations require LLM_API_KEY or LLM_API_URL")
 
 
 @pytest.hookimpl(hookwrapper=True)

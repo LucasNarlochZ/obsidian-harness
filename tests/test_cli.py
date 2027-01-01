@@ -61,7 +61,7 @@ async def test_resume_trims_id_and_renders_conversation(monkeypatch, capsys):
 async def test_composition_initializes_agent_before_cli_runs(monkeypatch, tmp_path):
     from obsidian_harness import composition
 
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
     provider = object()
     monkeypatch.setattr(composition, "create_provider", lambda: provider)
     cli, connection = await composition.create_cli()
@@ -69,5 +69,6 @@ async def test_composition_initializes_agent_before_cli_runs(monkeypatch, tmp_pa
         assert isinstance(cli.agent, HarnessAgent)
         assert cli.agent.provider is provider
         assert cli.agent.session_repository is cli.sessions
+        assert (tmp_path / "sessions.db").exists()
     finally:
         await connection.close()
