@@ -64,7 +64,7 @@ def test_provider_sends_responses_request_and_reads_text():
             {
                 "type": "function",
                 "name": "read_file",
-                "description": "Reads the contents of a file",
+                "description": READ_FILE.description,
                 "parameters": READ_FILE.definition().function.parameters,
                 "strict": False,
             }

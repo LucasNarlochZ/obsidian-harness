@@ -1,8 +1,41 @@
 import pytest
+from pydantic import ValidationError
 
 from obsidian_harness.in_memory_session_repository import InMemorySessionRepository
 from obsidian_harness.models import SystemMessage
 from obsidian_harness.tools import ListDirectoryArguments, ReadFileArguments, list_directory, read_file
+
+
+def test_read_file_selects_inclusive_line_range(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "note.txt").write_text("one\ntwo\nthree\nfour\n")
+    assert read_file(ReadFileArguments(path="note.txt", start_line=2, end_line=3)) == "two\nthree\n"
+    assert read_file(ReadFileArguments(path="note.txt", end_line=2)) == "one\ntwo\n"
+    assert read_file(ReadFileArguments(path="note.txt", start_line=4)) == "four\n"
+    assert read_file(ReadFileArguments(path="note.txt", start_line=5)) == ""
+
+
+@pytest.mark.parametrize("bounds", [{"start_line": 0}, {"end_line": 0}, {"start_line": 3, "end_line": 2}])
+def test_read_file_rejects_invalid_ranges(bounds):
+    with pytest.raises(ValidationError):
+        ReadFileArguments(path="note.txt", **bounds)
+
+
+def test_read_file_accepts_tool_output_directory(monkeypatch, tmp_path):
+    workspace = tmp_path / "vault"
+    workspace.mkdir()
+    output_dir = tmp_path / "data" / "tool_outputs"
+    output_dir.mkdir(parents=True)
+    output = output_dir / "result.log"
+    output.write_text("result")
+    monkeypatch.chdir(workspace)
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    assert read_file(ReadFileArguments(path=str(output))) == "result"
+    secret = tmp_path / "data" / "secret"
+    secret.write_text("secret")
+    (output_dir / "link").symlink_to(secret)
+    with pytest.raises(ValueError, match="workspace"):
+        read_file(ReadFileArguments(path=str(output_dir / "link")))
 
 
 @pytest.mark.asyncio
